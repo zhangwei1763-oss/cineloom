@@ -1,0 +1,46 @@
+package app
+
+import (
+	"net/http"
+	"net/url"
+	"time"
+
+	"infinite-canvas/backend/internal/outbound"
+)
+
+// Outbound 符号从 internal/outbound 再导出，保持 service/handler 调用面稳定。
+type OutboundHeader = outbound.OutboundHeader
+
+const CustomRelayHeadersHeader = outbound.CustomRelayHeadersHeader
+
+func ValidateCustomRelayURL(rawURL string) (*url.URL, error) {
+	parsed, err := outbound.ValidateCustomRelayURL(rawURL)
+	return parsed, mapOutboundError(err)
+}
+
+func ApplyDefaultOutboundHeaders(req *http.Request) {
+	outbound.ApplyDefaultOutboundHeaders(req)
+}
+
+func ApplyOutboundHeaders(req *http.Request, headers []OutboundHeader) {
+	outbound.ApplyOutboundHeaders(req, headers)
+}
+
+func DecodeRelayOutboundHeaders(encoded string) ([]OutboundHeader, error) {
+	decoded, err := outbound.DecodeRelayOutboundHeaders(encoded)
+	return decoded, mapOutboundError(err)
+}
+
+func CustomRelayHTTPClient(timeout time.Duration) *http.Client {
+	return outbound.CustomRelayHTTPClient(timeout)
+}
+
+func mapOutboundError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if req, ok := err.(*outbound.BadRequestError); ok {
+		return BadAuthRequest(req.Message)
+	}
+	return err
+}

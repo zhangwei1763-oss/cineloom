@@ -1,0 +1,67 @@
+{
+  "name": "beeftv-plugin-indextts-local",
+  "version": "0.1.0",
+  "type": "module",
+  "keywords": [
+    "beeftv-plugin"
+  ],
+  "description": "使用本机已导入参考音色生成 WAV",
+  "beeftv": {
+    "name": "IndexTTS 本机音色克隆",
+    "contributes": {
+      "providers": [
+        {
+          "id": "indextts-local-speech",
+          "label": "IndexTTS · 本机声音克隆",
+          "capabilities": [
+            "audio"
+          ],
+          "scopes": [
+            "user.custom-channel",
+            "canvas",
+            "creation"
+          ],
+          "baseUrl": "http://127.0.0.1:18631",
+          "auth": {
+            "type": "bearer",
+            "field": "apiKey"
+          },
+          "create": {
+            "method": "POST",
+            "path": "/v1/audio/speech",
+            "originPath": true,
+            "contentType": "application/json",
+            "body": {
+              "model": {
+                "$ref": "request.model"
+              },
+              "input": {
+                "$ref": "request.prompt"
+              },
+              "voice": {
+                "$ref": "request.extra.audioVoice"
+              },
+              "speed": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.extra.audioSpeed"
+                  },
+                  "1"
+                ]
+              }
+            }
+          },
+          "response": {
+            "status": "succeeded",
+            "resultKind": "audio",
+            "binaryPayload": true,
+            "messagePaths": [
+              "detail",
+              "error.message"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

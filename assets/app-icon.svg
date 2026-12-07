@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="35%" r="75%">
+      <stop offset="0%" stop-color="#1C2029"/>
+      <stop offset="100%" stop-color="#0E1015"/>
+    </radialGradient>
+    <linearGradient id="ribbonWarm" x1="180" y1="180" x2="844" y2="844" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7B733"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#E86C36"/>
+    </linearGradient>
+    <linearGradient id="playIvory" x1="450" y1="400" x2="620" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF7"/>
+      <stop offset="100%" stop-color="#FDE6C4"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#bg)"/>
+  <g transform="translate(0,0)">
+    <path d="M296 152H456C484 152 508 166 524 188L448 264H308C270 264 240 294 240 332V428L152 340V296C152 216 216 152 296 152Z" fill="url(#ribbonWarm)"/>
+    <path d="M728 152H568C540 152 516 166 500 188L576 264H716C754 264 784 294 784 332V428L872 340V296C872 216 808 152 728 152Z" fill="url(#ribbonWarm)"/>
+    <path d="M296 872H456C484 872 508 858 524 836L448 760H308C270 760 240 730 240 692V596L152 684V728C152 808 216 872 296 872Z" fill="url(#ribbonWarm)"/>
+    <path d="M728 872H568C540 872 516 858 500 836L576 760H716C754 760 784 730 784 692V596L872 684V728C872 808 808 872 728 872Z" fill="url(#ribbonWarm)"/>
+    <path d="M512 192L832 512L512 832L192 512L512 192ZM512 308L308 512L512 716L716 512L512 308Z" fill="url(#ribbonWarm)" fill-rule="evenodd" clip-rule="evenodd"/>
+    <path d="M458 416C458 399 476.8 388.8 491 398L617 481C630 489.6 630 508.4 617 517L491 600C476.8 609.2 458 599 458 582V416Z" fill="url(#playIvory)"/>
+  </g>
+</svg>

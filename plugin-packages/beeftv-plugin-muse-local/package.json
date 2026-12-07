@@ -1,0 +1,370 @@
+{
+  "name": "beeftv-plugin-muse-local",
+  "version": "0.5.0",
+  "type": "module",
+  "description": "本机 独立 muse2api 文生图、图生图、文生视频与图生视频（支持首帧/参考图）",
+  "keywords": [
+    "beeftv-plugin"
+  ],
+  "beeftv": {
+    "name": "Muse 本机",
+    "contributes": {
+      "providers": [
+        {
+          "id": "muse-local-image",
+          "label": "Muse 本机 · 图片",
+          "capabilities": [
+            "image"
+          ],
+          "scopes": [
+            "user.custom-channel",
+            "canvas",
+            "creation"
+          ],
+          "baseUrl": "http://127.0.0.1:18620",
+          "auth": {
+            "type": "bearer",
+            "field": "apiKey"
+          },
+          "create": {
+            "method": "POST",
+            "path": "/v1/images/tasks",
+            "originPath": true,
+            "contentType": "application/json",
+            "body": {
+              "model": {
+                "$ref": "request.model"
+              },
+              "prompt": {
+                "$ref": "request.prompt"
+              },
+              "size": {
+                "$omitEmpty": {
+                  "$ref": "request.aspectRatio"
+                }
+              },
+              "images": {
+                "$omitEmpty": {
+                  "$map": {
+                    "from": {
+                      "$ref": "request.images"
+                    },
+                    "as": "media",
+                    "in": {
+                      "$coalesce": [
+                        {
+                          "$ref": "media.dataUrl"
+                        },
+                        {
+                          "$ref": "media.value"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "videos": {
+                "$omitEmpty": {
+                  "$map": {
+                    "from": {
+                      "$ref": "request.videos"
+                    },
+                    "as": "media",
+                    "in": {
+                      "$coalesce": [
+                        {
+                          "$ref": "media.dataUrl"
+                        },
+                        {
+                          "$ref": "media.value"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "audios": {
+                "$omitEmpty": {
+                  "$map": {
+                    "from": {
+                      "$ref": "request.audios"
+                    },
+                    "as": "media",
+                    "in": {
+                      "$coalesce": [
+                        {
+                          "$ref": "media.dataUrl"
+                        },
+                        {
+                          "$ref": "media.value"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "n": 1,
+              "response_format": "url"
+            }
+          },
+          "poll": {
+            "method": "GET",
+            "path": "/v1/images/tasks/{{taskId}}",
+            "originPath": true
+          },
+          "response": {
+            "taskId": {
+              "$ref": "response.id"
+            },
+            "status": {
+              "$ref": "response.status"
+            },
+            "messagePaths": [
+              "error.message",
+              "error",
+              "message"
+            ],
+            "images": {
+              "$coalesce": [
+                {
+                  "$ref": "response.data"
+                },
+                {
+                  "$ref": "response.url"
+                },
+                {
+                  "$ref": "response.result.url"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "muse-local-video",
+          "label": "Muse 本机 · 视频",
+          "capabilities": [
+            "video"
+          ],
+          "scopes": [
+            "user.custom-channel",
+            "canvas",
+            "creation"
+          ],
+          "baseUrl": "http://127.0.0.1:18620",
+          "auth": {
+            "type": "bearer",
+            "field": "apiKey"
+          },
+          "create": {
+            "method": "POST",
+            "path": "/v1/videos/role-aware",
+            "originPath": true,
+            "contentType": "application/json",
+            "body": {
+              "model": {
+                "$ref": "request.model"
+              },
+              "prompt": {
+                "$ref": "request.prompt"
+              },
+              "size": {
+                "$omitEmpty": {
+                  "$ref": "request.aspectRatio"
+                }
+              },
+              "resolution": {
+                "$omitEmpty": {
+                  "$ref": "request.resolution"
+                }
+              },
+              "images": {
+                "$omitEmpty": {
+                  "$map": {
+                    "from": {
+                      "$ref": "request.images"
+                    },
+                    "as": "media",
+                    "in": {
+                      "$coalesce": [
+                        {
+                          "$ref": "media.dataUrl"
+                        },
+                        {
+                          "$ref": "media.value"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "image_roles": {
+                "$map": {
+                  "from": {
+                    "$ref": "request.images"
+                  },
+                  "as": "media",
+                  "in": {
+                    "$coalesce": [
+                      {
+                        "$ref": "media.role"
+                      },
+                      {
+                        "$if": {
+                          "condition": {
+                            "$and": [
+                              {
+                                "$eq": [
+                                  {
+                                    "$ref": "request.operation"
+                                  },
+                                  "image_to_video"
+                                ]
+                              },
+                              {
+                                "$eq": [
+                                  {
+                                    "$len": {
+                                      "$ref": "request.images"
+                                    }
+                                  },
+                                  1
+                                ]
+                              },
+                              {
+                                "$eq": [
+                                  {
+                                    "$len": {
+                                      "$ref": "request.videos"
+                                    }
+                                  },
+                                  0
+                                ]
+                              },
+                              {
+                                "$eq": [
+                                  {
+                                    "$len": {
+                                      "$ref": "request.audios"
+                                    }
+                                  },
+                                  0
+                                ]
+                              }
+                            ]
+                          },
+                          "then": "first_frame",
+                          "else": "reference_image"
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "videos": {
+                "$omitEmpty": {
+                  "$map": {
+                    "from": {
+                      "$ref": "request.videos"
+                    },
+                    "as": "media",
+                    "in": {
+                      "$coalesce": [
+                        {
+                          "$ref": "media.dataUrl"
+                        },
+                        {
+                          "$ref": "media.value"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "audios": {
+                "$omitEmpty": {
+                  "$map": {
+                    "from": {
+                      "$ref": "request.audios"
+                    },
+                    "as": "media",
+                    "in": {
+                      "$coalesce": [
+                        {
+                          "$ref": "media.dataUrl"
+                        },
+                        {
+                          "$ref": "media.value"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "duration": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$ref": "request.duration"
+                      },
+                      0
+                    ]
+                  },
+                  "then": {
+                    "$ref": "request.duration"
+                  },
+                  "else": 5
+                }
+              },
+              "generate_audio": {
+                "$ref": "request.extra.generateAudio"
+              }
+            }
+          },
+          "poll": {
+            "method": "GET",
+            "path": "/v1/videos/{{taskId}}",
+            "originPath": true
+          },
+          "result": {
+            "method": "GET",
+            "path": "/v1/videos/{{taskId}}/content",
+            "originPath": true,
+            "headers": {
+              "Accept": "video/mp4"
+            }
+          },
+          "response": {
+            "taskId": {
+              "$ref": "response.id"
+            },
+            "status": {
+              "$ref": "response.status"
+            },
+            "messagePaths": [
+              "error.message",
+              "error",
+              "message"
+            ],
+            "videos": {
+              "$coalesce": [
+                {
+                  "$ref": "response.result.url"
+                },
+                {
+                  "$ref": "response.video.url"
+                },
+                {
+                  "$ref": "response.url"
+                },
+                {
+                  "$ref": "response.video_url"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

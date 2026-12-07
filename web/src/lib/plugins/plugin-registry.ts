@@ -1,0 +1,48 @@
+import type { PluginManifest, PluginManifestV2, RegisteredPlugin } from "./plugin-types";
+import { registerPluginCanvasNodes, unregisterNodeDefinitions } from "@/lib/canvas/node-registry";
+
+const registeredPlugins = new Map<string, RegisteredPlugin>();
+
+function assertManifest(manifest: PluginManifest | PluginManifestV2) {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(manifest.id)) throw new Error("插件 ID 必须使用 kebab-case");
+    if (!manifest.name.trim() || !manifest.version.trim() || !manifest.apiVersion.trim()) throw new Error("插件清单缺少名称、版本或 API 版本");
+    const apiVersion: string = manifest.apiVersion;
+    if (apiVersion !== "beeftv.plugin/v1" && apiVersion !== "beeftv.plugin/v2" && apiVersion !== "beeftv.plugin/v3") {
+        throw new Error(`不支持的插件 API 版本：${apiVersion}`);
+    }
+    if (new Set(manifest.permissions).size !== manifest.permissions.length) throw new Error("插件权限不能重复");
+}
+
+export function registerPlugin(plugin: RegisteredPlugin) {
+    assertManifest(plugin.manifest);
+    const actionIds = new Set<string>();
+    for (const action of plugin.agentActions || []) {
+        if (!action.id.trim() || !action.description.trim() || actionIds.has(action.id) || typeof action.buildOperations !== "function") throw new Error("插件 Agent 动作需要唯一 ID、说明和操作构建器");
+        actionIds.add(action.id);
+    }
+    const existing = registeredPlugins.get(plugin.manifest.id);
+    if (existing && existing.manifest.version !== plugin.manifest.version) {
+        throw new Error(`插件 ${plugin.manifest.id} 已注册其他版本`);
+    }
+    if (plugin.manifest.contributes.canvasNodes?.length) {
+        registerPluginCanvasNodes(plugin.manifest.id, plugin.manifest.contributes.canvasNodes);
+    }
+    registeredPlugins.set(plugin.manifest.id, plugin);
+}
+
+export function unregisterPlugin(pluginId: string) {
+    unregisterNodeDefinitions(pluginId);
+    registeredPlugins.delete(pluginId);
+}
+
+export function getRegisteredPlugin(pluginId: string) {
+    return registeredPlugins.get(pluginId);
+}
+
+export function listRegisteredPlugins() {
+    return [...registeredPlugins.values()];
+}
+
+export function listRegisteredManifests(): Array<PluginManifest | PluginManifestV2> {
+    return listRegisteredPlugins().map(({ manifest }) => manifest);
+}
