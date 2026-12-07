@@ -11,3 +11,7 @@ The inherited architecture and build notes are in [README.md](README.md) and [QU
 The repository does not contain the local workstation database, model credentials, generated media or installed app binaries. Configure models and local tools separately on each machine.
 
 Upstream GitHub Actions definitions are preserved as inactive reference files in [docs/upstream-workflows](docs/upstream-workflows/). They are not installed as active workflows in this repository.
+
+## Local model services and skills
+
+See [Local integrations](docs/cineloom-local-integrations.md) for the Muse2API service checkout, the built-in Codex/Gemini one-click actions, and how to install the development skills.

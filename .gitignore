@@ -102,3 +102,16 @@ agent_owner_token
 local.key
 local-model-config.json*
 agent-requests.jsonl
+
+# Local Muse2API integration: keep the documented example, never local auth or media.
+!/services/muse2api/data/
+/services/muse2api/data/*
+!/services/muse2api/data/accounts.example.json
+!/services/muse2api/data/media/
+/services/muse2api/data/media/*
+!/services/muse2api/data/media/.gitkeep
+/services/muse2api/.venv/
+/services/muse2api/muse2api-profiles/
+/services/muse2api/chrome-profile/
+/services/muse2api/*.key
+/services/muse2api/*.pem
