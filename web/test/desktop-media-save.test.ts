@@ -29,6 +29,7 @@ const {
     saveOwnedNativeMediaBatch,
     saveOwnedOrBrowserBlob,
     saveOwnedOrBrowserVideoBlob,
+    saveTimelineRenderToDownloads,
 } = await import("@/services/desktop-media-save");
 
 beforeEach(() => {
@@ -139,10 +140,28 @@ describe("native media save", () => {
         expect(activeButton).toContain("取消导出");
         expect(activeButton).not.toMatch(/\bdisabled\b/);
 
-        const finalizingHtml = renderToStaticMarkup(createElement(CanvasTimelineInspector, { ...baseInspectorProps, finalizingExport: true }));
-        const finalizingButton = finalizingHtml.match(cancelButtonPattern)?.[0] ?? "";
-        expect(finalizingButton).toContain("取消导出");
-        expect(finalizingButton).toMatch(/\bdisabled\b/);
+        const finalizingHtml = renderToStaticMarkup(createElement(CanvasTimelineInspector, { ...baseInspectorProps, finalizingExport: true, exportDetail: "渲染完成，正在写入下载目录…" }));
+        expect(finalizingHtml).toContain("渲染完成，正在写入下载目录…");
+        expect(finalizingHtml).not.toContain("取消导出");
+        const retryHtml = renderToStaticMarkup(createElement(CanvasTimelineInspector, { ...baseInspectorProps, exporting: false, finalizingExport: false, hasUnsavedRender: true, onSaveRenderedAs: () => undefined }));
+        expect(retryHtml).toContain("不用重新渲染");
+        expect(retryHtml).toContain("重新保存成片");
+        expect(retryHtml).toContain("另存为");
+        const savedHtml = renderToStaticMarkup(createElement(CanvasTimelineInspector, { ...baseInspectorProps, exporting: false, finalizingExport: false, savedPath: "/Downloads/成片.mp4" }));
+        expect(savedHtml).toContain("成片已保存：/Downloads/成片.mp4");
+    });
+
+    test("timeline native export prefers direct disk save without opening a dialog", async () => {
+        const direct = mock(async () => ({ savedPath: "/Downloads/CineLoom/成片.mp4", directory: "/Downloads/CineLoom" }));
+        const choose = mock(async () => true);
+        Object.assign(globalThis, { window: { location: { protocol: "wails:" }, go: { main: { DesktopApp: { SaveAutoDownloadedMedia: direct, SaveOwnedMedia: choose } } } } });
+        const result = await saveTimelineRenderToDownloads("成片.mp4", "owned-render", "成片");
+        expect(result?.savedPath).toBe("/Downloads/CineLoom/成片.mp4");
+        expect(direct).toHaveBeenCalledWith("成片.mp4", "owned-render", "成片");
+        expect(choose).not.toHaveBeenCalled();
+        expect(saveAsCalls).toHaveLength(0);
+        Object.assign(globalThis, { window: { location: { protocol: "http:" } } });
+        expect(saveTimelineRenderToDownloads("成片.mp4", "owned-render", "成片")).toBeNull();
     });
 
     test("native ZIP artifacts use the bounded Wails save binding", async () => {

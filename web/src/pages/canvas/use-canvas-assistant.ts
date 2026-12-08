@@ -37,6 +37,7 @@ import {
     type AssistantTurn,
     type CreateAssistantMandateInput,
 } from "@/services/api/agent-assistant";
+import { AUTO_EXECUTE_MANDATE_INPUT } from "./canvas-assistant-approval-card";
 import { assistantChangedNodeIds, assistantLifecycleText } from "./canvas-assistant-copy";
 import { waitForAssistant } from "./assistant-readiness";
 import {
@@ -75,7 +76,9 @@ const OPEN_STORAGE_KEY = "canvas:assistant-open";
 const WIDTH_STORAGE_KEY = "canvas:assistant-width";
 const PERMISSION_STORAGE_KEY = "canvas:assistant-permission";
 const THINKING_STORAGE_KEY = "canvas:assistant-thinking";
+const ONE_CLICK_PRODUCE_STORAGE_KEY = "canvas:assistant-one-click-produce";
 const PROPOSAL_MEMORY = 200;
+const readStoredOneClickProduce = () => scopedLocalStorage.getItem(ONE_CLICK_PRODUCE_STORAGE_KEY) === "1";
 
 function readStoredThinkingLevel(): AssistantThinkingLevel | null {
     const raw = scopedLocalStorage.getItem(THINKING_STORAGE_KEY);
@@ -136,6 +139,9 @@ export function useCanvasAssistant({ canvasId, alwaysOpen = false, onCanvasChang
     const [preferredThinkingLevel, setPreferredThinkingLevel] = useState<AssistantThinkingLevel | null>(readStoredThinkingLevel);
     const preferredThinkingLevelRef = useRef<AssistantThinkingLevel | null>(preferredThinkingLevel);
     preferredThinkingLevelRef.current = preferredThinkingLevel;
+    const [oneClickProduce, setOneClickProduceState] = useState<boolean>(readStoredOneClickProduce);
+    const oneClickProduceRef = useRef<boolean>(oneClickProduce);
+    oneClickProduceRef.current = oneClickProduce;
     const thinkingRequestRef = useRef(0);
     const runsRef = useRef<Map<string, CanvasRun>>(new Map());
     const unmountedRef = useRef(false);
@@ -161,6 +167,7 @@ export function useCanvasAssistant({ canvasId, alwaysOpen = false, onCanvasChang
         setHandledProposals(readStoredProposals());
         setPreferredPermissionMode(assistantPermissionMode(scopedLocalStorage.getItem(PERMISSION_STORAGE_KEY)));
         setPreferredThinkingLevel(readStoredThinkingLevel());
+        setOneClickProduceState(readStoredOneClickProduce());
     }, [embedded, namespace]);
 
     const runFor = useCallback((id: string): CanvasRun => {
@@ -458,6 +465,12 @@ export function useCanvasAssistant({ canvasId, alwaysOpen = false, onCanvasChang
                     }
                 }
             }
+            const oneClick = oneClickProduceRef.current;
+            if (oneClick && (!run.activeMandate || run.activeMandate.status !== "active")) {
+                await createAssistantMandate({ ...AUTO_EXECUTE_MANDATE_INPUT, canvasId: targetCanvas, ...(run.sessionId ? { sessionId: run.sessionId } : {}) })
+                    .then((res) => { if (isLiveRun(originNamespace, targetCanvas, run)) { run.activeMandate = res.mandate ?? run.activeMandate; rerenderIfActive(targetCanvas); } })
+                    .catch(() => {});
+            }
             if (!isLiveRun(originNamespace, targetCanvas, run)) return;
             controller.signal.throwIfAborted();
             run.recovery = { sessionId: run.sessionId, knownTurnIds: run.turns.map((turn) => turn.turnId), text: message, selectedNodeIds: selectedSnapshot };
@@ -561,7 +574,7 @@ export function useCanvasAssistant({ canvasId, alwaysOpen = false, onCanvasChang
                     }).catch(() => {});
                     rerenderIfActive(targetCanvas);
                 },
-            }, { signal: controller.signal, selectedNodeIds: selectedSnapshot, references: referenceSnapshot, sessionId: run.sessionId ?? undefined, requestId, attachments, skills, permissionMode });
+            }, { signal: controller.signal, selectedNodeIds: selectedSnapshot, references: referenceSnapshot, sessionId: run.sessionId ?? undefined, requestId, attachments, skills, permissionMode, oneClickProduce: oneClick });
         } catch (streamError) {
             if (!isLiveRun(originNamespace, targetCanvas, run)) return;
             if (controller.signal.aborted && !run.dispatched) {
@@ -741,8 +754,7 @@ export function useCanvasAssistant({ canvasId, alwaysOpen = false, onCanvasChang
 
     const applyActiveMandate = useCallback((mandate: AssistantProductionMandate | null) => {
         const targetCanvas = activeCanvasRef.current;
-        const run = runFor(targetCanvas);
-        run.activeMandate = mandate;
+        runFor(targetCanvas).activeMandate = mandate;
         rerenderIfActive(targetCanvas);
     }, [rerenderIfActive, runFor]);
 
@@ -756,9 +768,7 @@ export function useCanvasAssistant({ canvasId, alwaysOpen = false, onCanvasChang
             if (!isLiveRun(originNamespace, targetCanvas, run)) return;
             run.activeMandate = res.activeMandate ?? null;
             rerenderIfActive(targetCanvas);
-        } catch {
-            // 预算包查询失败不打断当前对话展示
-        }
+        } catch { /* ignore */ }
     }, [isLiveRun, rerenderIfActive, runFor]);
 
     const createMandate = useCallback(async (input: CreateAssistantMandateInput) => {
@@ -789,7 +799,17 @@ export function useCanvasAssistant({ canvasId, alwaysOpen = false, onCanvasChang
         }
     }, [isLiveRun, rerenderIfActive, runFor]);
 
+    const setOneClickProduce = useCallback(async (enabled: boolean) => {
+        scopedLocalStorage.setItem(ONE_CLICK_PRODUCE_STORAGE_KEY, enabled ? "1" : "0");
+        oneClickProduceRef.current = enabled;
+        setOneClickProduceState(enabled);
+        if (enabled && runFor(activeCanvasRef.current).activeMandate?.status !== "active") await createMandate(AUTO_EXECUTE_MANDATE_INPUT);
+    }, [createMandate, runFor]);
+
     const revokeActiveMandate = useCallback(async () => {
+        scopedLocalStorage.setItem(ONE_CLICK_PRODUCE_STORAGE_KEY, "0");
+        oneClickProduceRef.current = false;
+        setOneClickProduceState(false);
         const originNamespace = namespaceRef.current;
         const targetCanvas = activeCanvasRef.current;
         const run = runFor(targetCanvas);
@@ -896,6 +916,8 @@ export function useCanvasAssistant({ canvasId, alwaysOpen = false, onCanvasChang
         decidingApprovalIds,
         approvalFeedback,
         mandateBusy,
+        oneClickProduce,
+        setOneClickProduce,
         applyActiveMandate,
         refreshMandate,
         createMandate,

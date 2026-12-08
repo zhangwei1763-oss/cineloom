@@ -41,6 +41,7 @@ export async function streamAgentChat(
     }
     signal?.throwIfAborted();
     const body: Record<string, unknown> = { canvasId, message, selectedNodeIds, permissionMode: assistantPermissionMode(request.permissionMode) };
+    if (request.oneClickProduce) body.oneClickProduce = true;
     if (references.length) body.references = references;
     if (sessionId) body.sessionId = sessionId;
     if (requestId) body.requestId = requestId;

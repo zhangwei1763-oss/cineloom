@@ -8,7 +8,7 @@ import { getNodeSpec } from "@/constant/canvas";
 import { batchSourceRestriction, buildBatchConnectionCreateRequest, hasBatchConnectionCandidate, planBatchConnections, type CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
 import { batchReferenceHandleAtY } from "@/lib/canvas/canvas-batch-table";
 import { connectedNodeCenterFromEdgeDrop } from "@/lib/canvas/canvas-connected-node-placement";
-import { canvasConnectionError } from "@/lib/canvas/canvas-connection-policy";
+import { canvasConnectionError, isAudioToVideoSyncConnection } from "@/lib/canvas/canvas-connection-policy";
 import { attachStoryboardConnections, createCanvasNode, getConnectionTargetAnchor, isHiddenBatchChild, normalizeConnection, storyboardHandleAtY, storyboardRowFromHandle } from "@/lib/canvas/canvas-project-domain";
 import { createCanvasDrawingFromImage } from "@/lib/canvas/canvas-drawing-storage";
 import type { CanvasDrawingEngine } from "@/lib/canvas/canvas-drawing-engine";
@@ -83,11 +83,13 @@ export function findConnectionDropTarget({
     let bestAnchorRatio: number | undefined;
     let bestPriority = Number.POSITIVE_INFINITY;
 
+    const draggedSourceNode = current.handleType === "source" ? nodes.find((item) => item.id === current.nodeId) : undefined;
     [...nodes]
         .filter((node) => !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes) && !isFrameNode(node))
         .reverse()
         .forEach((node) => {
-            if (current.handleType === "source" ? !canNodeAcceptInputConnection(node) : !canNodeOutputConnection(node)) return;
+            const allowsAudioSync = current.handleType === "source" && isAudioToVideoSyncConnection(draggedSourceNode, node);
+            if (current.handleType === "source" ? (!canNodeAcceptInputConnection(node) && !allowsAudioSync) : !canNodeOutputConnection(node)) return;
             const scrollTop = scriptScrollTopById[node.id] || 0;
             const targetHandleId = node.type === CanvasNodeType.Script ? storyboardHandleAtY(node, world.y, scrollTop) : node.type === CanvasNodeType.BatchTable ? batchReferenceHandleAtY(node, world.y, handleRadius) : undefined;
             if ((node.type === CanvasNodeType.Script || node.type === CanvasNodeType.BatchTable) && !targetHandleId) return;
@@ -140,7 +142,7 @@ export function findBatchConnectionDropTarget({
         .filter((node) => !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes) && !isFrameNode(node))
         .reverse()
         .forEach((node) => {
-            if (!canNodeAcceptInputConnection(node)) return;
+            if (!canNodeAcceptInputConnection(node) && !isAudioToVideoSyncConnection(source, node)) return;
             const scrollTop = scriptScrollTopById[node.id] || 0;
             const targetHandleId = node.type === CanvasNodeType.Script ? storyboardHandleAtY(node, world.y, scrollTop) : node.type === CanvasNodeType.BatchTable ? batchReferenceHandleAtY(node, world.y, handleRadius) : undefined;
             if ((node.type === CanvasNodeType.Script || node.type === CanvasNodeType.BatchTable) && !targetHandleId) return;

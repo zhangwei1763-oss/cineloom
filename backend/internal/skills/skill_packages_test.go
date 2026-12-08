@@ -274,6 +274,57 @@ func TestEnsureSkillPackagesMigratesAndRefreshesBuiltinSkills(t *testing.T) {
 	}
 }
 
+func TestDouyinPOVCommerceBuiltinMarketAndAgentPackage(t *testing.T) {
+	const id = "douyin-pov-commerce"
+	const name = "抖音带货技能（第一人称展示商品）"
+	const workspace = "tester"
+	svc, db := agentSkillFixture(t)
+	if err := db.AutoMigrate(&model.Workspace{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.Workspace{ID: workspace, Name: "测试工作区"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnsureBuiltinSkills(); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnsureSkillPackages(); err != nil {
+		t.Fatal(err)
+	}
+
+	matches := svc.matchingBuiltinMarketReleases("第一人称展示商品")
+	if len(matches) != 1 || matches[0].SkillID != id || matches[0].Name != name {
+		t.Fatalf("unexpected built-in market matches: %+v", matches)
+	}
+	rel := matches[0]
+	if rel.VersionLabel != "1.0.0" || len(rel.Files) != 3 {
+		t.Fatalf("unexpected built-in market release: %+v", rel)
+	}
+	detail, err := svc.SkillDetail(workspace, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !detail.IsAdded || detail.ContentHash != rel.ContentHash {
+		t.Fatalf("unexpected default skill detail: %+v", detail)
+	}
+	pin := Pin{SkillID: id, VersionID: detail.VersionID, ContentHash: detail.ContentHash}
+	root := filepath.Join("..", "..", "..", "packages", "cineloom-skills", id)
+	for _, name := range []string{"SKILL.md", "references/prompt-template.md", "references/voice-and-timeline.md"} {
+		source, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		agentFile, err := svc.AgentFile(workspace, pin, name, SkillReadOptions{Unpaged: true})
+		if err != nil || strings.TrimSpace(agentFile.Content) != strings.TrimSpace(string(source)) {
+			t.Fatalf("agent package file %q differs from source, err=%v", name, err)
+		}
+		chunk, err := svc.MarketFile(context.Background(), id, rel.ReleaseID, name, 0, 32*1024)
+		if err != nil || strings.TrimSpace(chunk.Content) != strings.TrimSpace(string(source)) {
+			t.Fatalf("market package file %q differs from source, err=%v", name, err)
+		}
+	}
+}
+
 func TestBuiltinSeedSkillsIncludeLuckyPlusOnePackagesAndAuxiliaryFiles(t *testing.T) {
 	svc, db := agentSkillFixture(t)
 	if err := db.AutoMigrate(&model.Workspace{}); err != nil {
@@ -293,8 +344,8 @@ func TestBuiltinSeedSkillsIncludeLuckyPlusOnePackagesAndAuxiliaryFiles(t *testin
 	if err != nil {
 		t.Fatalf("AddedSkills: %v", err)
 	}
-	if len(addedByDefault) != 15 {
-		t.Fatalf("AddedSkills count = %d, want 15 default-added skills (3 lucky加一 + 12 official BeefTV)", len(addedByDefault))
+	if len(addedByDefault) != 17 {
+		t.Fatalf("AddedSkills count = %d, want 17 default-added skills (3 lucky加一 + 12 official BeefTV + 2 CineLoom commerce)", len(addedByDefault))
 	}
 
 	expected := []struct {
@@ -325,6 +376,21 @@ func TestBuiltinSeedSkillsIncludeLuckyPlusOnePackagesAndAuxiliaryFiles(t *testin
 			minFiles:  9,
 			auxPaths:  []string{"references/performance_layer.md", "references/script_to_shot_breakdown.md", "references/transition_grammar.md"},
 		},
+	}
+
+	dramaDetail, err := svc.SkillDetail("tester", "drama-commerce-idea")
+	if err != nil {
+		t.Fatalf("SkillDetail(drama-commerce-idea): %v", err)
+	}
+	if dramaDetail.SkillName != "剧情带货创意" || !dramaDetail.IsAdded || dramaDetail.FileCount < 4 {
+		t.Fatalf("drama-commerce-idea detail = %+v", dramaDetail)
+	}
+	dramaPin := Pin{SkillID: dramaDetail.SkillID, VersionID: dramaDetail.VersionID, ContentHash: dramaDetail.ContentHash}
+	for _, auxPath := range []string{"references/topics.md", "references/story-ideas.md", "references/prompt-rules.md"} {
+		file, err := svc.AgentFile("tester", dramaPin, auxPath)
+		if err != nil || strings.TrimSpace(file.Content) == "" {
+			t.Fatalf("AgentFile(drama-commerce-idea, %s) failed: err=%v", auxPath, err)
+		}
 	}
 
 	var pins []Pin

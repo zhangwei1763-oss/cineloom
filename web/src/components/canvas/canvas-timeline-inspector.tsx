@@ -16,6 +16,9 @@ export type CanvasTimelineInspectorProps = {
     exportPercent: number;
     exportDetail: string;
     finalizingExport: boolean;
+    savedPath?: string;
+    hasUnsavedRender?: boolean;
+    onSaveRenderedAs?: () => void;
     saving: boolean;
     hasRenderableMedia: boolean;
     hasSubtitleTargetNode: boolean;
@@ -50,6 +53,9 @@ export function CanvasTimelineInspector({
     exportPercent,
     exportDetail,
     finalizingExport,
+    savedPath,
+    hasUnsavedRender,
+    onSaveRenderedAs,
     saving,
     hasRenderableMedia,
     hasSubtitleTargetNode,
@@ -105,11 +111,16 @@ export function CanvasTimelineInspector({
             {exporting ? (
                 <div className="flex items-center gap-3 border-t px-4 py-2" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.panel }}>
                     <div className="min-w-0 flex-1">
-                        <Progress percent={exportPercent} size="small" format={() => exportDetail} />
+                        <div role="status" className="text-xs leading-5" style={{ color: theme.node.text }}>{exportDetail}</div>
+                        {!finalizingExport ? <Progress percent={exportPercent} size="small" /> : null}
                     </div>
-                    <Button size="small" disabled={finalizingExport} onClick={onAbortExport}>
-                        取消导出
-                    </Button>
+                    {!finalizingExport ? (
+                        <Button size="small" onClick={onAbortExport}>取消导出</Button>
+                    ) : null}
+                </div>
+            ) : savedPath || hasUnsavedRender ? (
+                <div role="status" className="min-w-0 break-all border-t px-4 py-2 text-xs leading-5" style={{ borderColor: theme.toolbar.border, color: theme.node.text, background: theme.toolbar.panel }}>
+                    {savedPath ? `成片已保存：${savedPath}` : "成片已渲染，尚未保存。可以重新保存，不用重新渲染。"}
                 </div>
             ) : null}
 
@@ -321,8 +332,13 @@ export function CanvasTimelineInspector({
                 </span>
                 <div className="ml-auto flex items-center gap-2">
                     <Button size="small" type="primary" icon={<Clapperboard className="size-3.5" />} loading={exporting} disabled={!hasRenderableMedia} onClick={onExport}>
-                        导出成片
+                        {!exporting && hasUnsavedRender ? "重新保存成片" : "导出成片"}
                     </Button>
+                    {!exporting && onSaveRenderedAs ? (
+                        <Button size="small" disabled={!hasRenderableMedia} onClick={onSaveRenderedAs}>
+                            {hasUnsavedRender ? "另存为…" : "导出并另存为…"}
+                        </Button>
+                    ) : null}
                     {projectExportAction !== undefined ? (
                         projectExportAction
                     ) : onExportFcpxml ? (

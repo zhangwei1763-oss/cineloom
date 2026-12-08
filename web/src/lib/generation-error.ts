@@ -451,11 +451,21 @@ function classifyUnknown(error: unknown, context: GenerationFailureContext): Cla
             const fromReason = classifyText(record.reason);
             if (fromReason.category !== "unknown") return fromReason;
         }
-        if (typeof record.message === "string" && record.message) return classifyText(record.message);
+        if (typeof record.message === "string" && record.message) return savedMuseOfflineFailure(record.message) ?? classifyText(record.message);
     }
-    if (error instanceof Error) return classifyText(error.message);
-    if (typeof error === "string") return classifyText(error);
+    if (error instanceof Error) return savedMuseOfflineFailure(error.message) ?? classifyText(error.message);
+    if (typeof error === "string") return savedMuseOfflineFailure(error) ?? classifyText(error);
     return classifyText(providerPayloadMessage(error));
+}
+
+// Old canvas nodes and history may retain only the backend's displayed message.
+// Restore the recovery copy without classifying arbitrary upstream HTTP bodies.
+function savedMuseOfflineFailure(message: string): Classified | undefined {
+    const match = message.trim().match(/^本机 Muse2API 服务已掉线，(本次请求尚未提交|无法查询已提交的任务)。请重启 Muse2API 服务（若由终端启动，请回到原终端重启）(后重试|，再查询原任务，不要重复生成)(?:。排查编号：[^。]+)?。?$/);
+    if (!match) return undefined;
+    const pending = match[1] === "无法查询已提交的任务";
+    if (pending !== (match[2] === "，再查询原任务，不要重复生成")) return undefined;
+    return backendTaskFailure({ code: pending ? "submission_uncertain" : "request_not_sent", message });
 }
 
 // 后端任务失败：code 是后端给出的失败类别（task.errorCode / 节点 taskErrorCode），

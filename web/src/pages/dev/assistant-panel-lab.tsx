@@ -89,6 +89,8 @@ function stubController(open: boolean, setOpen: (next: boolean) => void, width: 
         permissionMode: "canvas",
         permissionLocked: false,
         setPermissionMode: noop,
+        oneClickProduce: false,
+        setOneClickProduce: asyncNoop,
         thinkingLevel: "low",
         setThinkingLevel: asyncNoop,
         contextUsage: status?.available

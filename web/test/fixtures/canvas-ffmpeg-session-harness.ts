@@ -1,4 +1,4 @@
-import { mergeVideos } from "../../src/lib/canvas/canvas-video-merge";
+import { exportVideoMp4, mergeVideos } from "../../src/lib/canvas/canvas-video-merge";
 
 const inputs = [
     { id: "a", url: "/fixtures/v0.mp4" },
@@ -26,6 +26,17 @@ Object.assign(window, {
                 receipt.error = `${(error as Error).name}: ${(error as Error).message}`;
                 throw error;
             }
+        },
+        renderMixed: async (single: boolean) => {
+            const voice = { url: "/fixtures/voice.wav" };
+            const blob = single
+                ? await exportVideoMp4({ ...inputs[1], audioTracks: [voice] })
+                : await mergeVideos([
+                    { ...inputs[0], audioTracks: [{ ...voice, playbackRate: 2 }] },
+                    inputs[1],
+                    { id: "c", url: "/fixtures/v2.mp4" },
+                ]);
+            return Array.from(new Uint8Array(await blob.arrayBuffer()));
         },
         runQueuedCancel: async () => {
             const firstController = new AbortController();

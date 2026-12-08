@@ -19,10 +19,24 @@
 
 | 技能 | 入口 |
 | --- | --- |
+| 抖音带货技能（第一人称展示商品） | [douyin-pov-commerce](../packages/cineloom-skills/douyin-pov-commerce/)（随 CineLoom 内置、默认添加） |
 | 电商视频复刻 | [ecommerce-video-replica](../packages/cineloom-skills/ecommerce-video-replica/) |
 | 剧情带货裂变 | [drama-commerce-variation](../packages/cineloom-skills/drama-commerce-variation/) |
+| 剧情带货创意 | [drama-commerce-idea](../packages/cineloom-skills/drama-commerce-idea/)（已同步内置至 [skills.json](../backend/internal/skills/seed/skills.json)，亦提供可直接导入的 ZIP） |
 | CineLoom 画布排版 | [cineloom-canvas-layout](../packages/cineloom-skills/cineloom-canvas-layout/) |
 | TikTok UGC 批量带货视频 | [tiktok-ugc-batch](../packages/cineloom-skills/tiktok-ugc-batch/) |
 | 爆款视频复刻 | [应用内置技能定义](../backend/internal/skills/seed/skills.json)，随 CineLoom 初始化，无需重复安装 |
+
+在新版 CineLoom 的「技能」搜索 **第一人称展示商品**，在画布选中参考视频、商品图和确认过的卖点，调用 **抖音带货技能（第一人称展示商品）**。先核对分镜与新旁白，再用宫格第 1 格约束开场、同时用本机 IndexTTS 配音，最后在独立时间线快照中压掉视频原声并合成。已有旧版不想升级可按上面的方式从源包导入 ZIP；不要同时保留 ZIP 私有副本和同名内置副本。
+
+修改该技能后，从仓库根目录运行：
+
+```sh
+bun scripts/sync-agent-skill.mjs --packages-only
+bun scripts/sync-agent-skill.mjs --check
+(cd packages/cineloom-skills/douyin-pov-commerce && zip -X -r /tmp/douyin-pov-commerce.zip SKILL.md references)
+```
+
+内置市场读取编译时嵌入的种子；同步源包后需要用新版后端/桌面应用启动才能看到。命令不修改正在运行的工作区。
 
 不上传本地 `.env`、真实账号、Cookie、浏览器配置、会话数据、工作区数据库、生成媒体和虚拟环境。

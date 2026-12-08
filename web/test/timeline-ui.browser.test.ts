@@ -128,6 +128,45 @@ test("canvas: cancel and unmount abort work without downloading or creating a no
     } finally { await page.close(); }
 }, 15_000);
 
+test("canvas: completed render survives failed and cancelled saves, then saves without rendering again", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+        await page.addInitScript(() => {
+            const state = { writes: [] as string[], dialogs: [] as string[], failWrite: () => {}, cancelDialog: () => {} };
+            Object.assign(window, { timelineSaveFixture: state, go: { main: { DesktopApp: {
+                SaveAutoDownloadedMedia: (_name: string, id: string) => {
+                    state.writes.push(id);
+                    if (state.writes.length > 1) return Promise.resolve({ savedPath: "/Downloads/成片.mp4", directory: "/Downloads" });
+                    return new Promise((_resolve, reject) => { state.failWrite = () => reject(new Error("测试目录不可写")); });
+                },
+                SaveOwnedMedia: (_name: string, id: string) => {
+                    state.dialogs.push(id);
+                    return new Promise<boolean>((resolve) => { state.cancelDialog = () => resolve(false); });
+                },
+            } } } });
+        });
+        await page.goto(`${server.url}?mode=canvas-empty-native`);
+        await page.locator('input[type="file"]').setInputFiles({ name: "shot.mp4", mimeType: "video/mp4", buffer: Buffer.from("fake-mp4") });
+        await page.getByRole("button", { name: "导出成片", exact: true }).click();
+        await page.getByRole("button", { name: "取消导出", exact: true }).waitFor();
+        await page.evaluate(() => (window as any).timelineFixture.receipt.resolveRemote("res-export"));
+        await page.getByText("渲染完成，正在写入下载目录…", { exact: true }).waitFor();
+        expect(await page.getByRole("button", { name: "取消导出", exact: true }).count()).toBe(0);
+        await page.evaluate(() => (window as any).timelineSaveFixture.failWrite());
+        await page.getByRole("button", { name: "另存为…", exact: true }).click();
+        await page.getByText("渲染完成，请在系统保存窗口选择位置；取消可重新保存，不用重新渲染", { exact: true }).waitFor();
+        await page.evaluate(() => (window as any).timelineSaveFixture.cancelDialog());
+        await page.getByRole("button", { name: "重新保存成片", exact: true }).click();
+        await page.getByText("成片已保存：/Downloads/成片.mp4", { exact: true }).waitFor();
+        expect((await snapshot(page)).remote).toHaveLength(1);
+        const receipts = await page.evaluate(() => ({
+            writes: (window as any).timelineSaveFixture.writes,
+            dialogs: (window as any).timelineSaveFixture.dialogs,
+        }));
+        expect(receipts).toEqual({ writes: ["res-export", "res-export"], dialogs: ["res-export"] });
+    } finally { await page.close(); }
+}, 15_000);
+
 test("CanvasTimelineDialog 首个片段右侧紧贴下一段时仍可拖动，相邻片段顺次让位", async () => {
     const page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
     try {

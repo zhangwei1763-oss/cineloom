@@ -35,6 +35,7 @@ import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/ty
 import type { StartCanvasUploadStatus } from "./use-canvas-upload";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
 import { useCanvasVideoTools, type UseCanvasVideoToolsOptions } from "./use-canvas-video-tools";
+import { useCanvasVideoExport } from "./use-canvas-video-export";
 import { useCanvasVideoRelay } from "./use-canvas-video-relay";
 import { useCanvasImageTools, type UseCanvasImageToolsOptions } from "./use-canvas-image-tools";
 
@@ -663,6 +664,7 @@ export function useCanvasMediaTools({
         }
     }, [beginMediaOperation, connectionsRef, message, nodesRef, pageUi, selectedNodeIdsRef, setConnections, setNodes, startUploadStatus]);
 
+    const videoExport = useCanvasVideoExport({ nodesRef, connectionsRef, beginMediaOperation, startUploadStatus, message });
     const { clearDeletedVideoNodes, ...videoTools } = useCanvasVideoTools({
         pageUi,
         projectId,
@@ -742,6 +744,7 @@ export function useCanvasMediaTools({
         extractDialogueNodeFromVideo,
         ...imageTools,
         ...videoTools,
+        ...videoExport,
         ...videoRelayTools,
     };
 }

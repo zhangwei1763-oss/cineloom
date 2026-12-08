@@ -24,6 +24,8 @@ import { canvasImagePreviewSize, subscribeDevicePixelRatio } from "@/lib/canvas/
 import { isVideoHoverPreviewAllowed, useCanvasMemoryMode } from "@/lib/canvas/canvas-memory-policy";
 import { hasVideoTrackDimensions, isUndecodableVideoTrack } from "@/lib/video-player-policy";
 import { useResourceVideoPlayback } from "@/hooks/use-resource-video-playback";
+import { getLinkedCanvasAudioTracks } from "@/lib/canvas/canvas-video-linked-audio";
+import { normalizeCanvasAudioPlaybackRate } from "@/services/canvas-audio-playback";
 import { recordCanvasVideoDiagnostic } from "@/services/diagnostics/canvas-media-diagnostics";
 import { acquireCanvasVideoPreview, canvasDerivedPreviewSourceKey, canvasVideoPreviewNeedsHydration, resolveServerVideoPosterUrl } from "@/services/canvas-video-preview";
 import { acquireCanvasVideoSource } from "@/services/canvas-video-source";
@@ -472,6 +474,8 @@ function VideoNodeContent({ node, theme, mediaActive = false, onMediaPlayRequest
     }
     const playerBoxRef = useRef<HTMLDivElement>(null);
     const { updateMediaNode, askVideoAtTime } = useCanvasNodeActions();
+    const upstreamNodes = useUpstreamNodes(node.id);
+    const linkedAudioTracks = useMemo(() => getLinkedCanvasAudioTracks(upstreamNodes), [upstreamNodes]);
     const { url, loading, error, compatible, requestCompatible, retry, retryEpoch } = useVideoPlaybackUrl(node, mediaActive);
     const subtitleEntries = node.metadata?.subtitleEntries || [];
     const subtitleStyle = node.metadata?.subtitleStyle || createDefaultSubtitleStyle();
@@ -569,6 +573,24 @@ function VideoNodeContent({ node, theme, mediaActive = false, onMediaPlayRequest
             if (event.target instanceof HTMLSourceElement) recoverVideoPlayback();
         }}>
             {node.metadata?.outputParameterWarning ? <div role="status" className="absolute left-2 right-2 top-2 z-[var(--node-z-overlay)] rounded-md px-3 py-2 text-xs leading-relaxed" style={{ background: theme.node.panel, color: theme.node.text }}>{node.metadata.outputParameterWarning}</div> : null}
+            {!mediaActive && linkedAudioTracks.length > 0 ? (
+                <div
+                    role="status"
+                    aria-label="已接入外部音频，点击播放将同步预览"
+                    className="pointer-events-none absolute left-2.5 top-2.5 z-[var(--node-z-overlay)] inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/65 px-2.5 py-1 text-[11px] font-medium text-white/95"
+                >
+                    <Music2 className="size-3 shrink-0" aria-hidden="true" />
+                    <span>
+                        {linkedAudioTracks.length === 1
+                            ? (() => {
+                                const rate = normalizeCanvasAudioPlaybackRate(linkedAudioTracks[0]?.playbackRate);
+                                const rateText = Math.abs(rate - 1) > 0.001 ? ` · ${Number.isInteger(rate) ? rate : rate}x` : "";
+                                return `已接入音频${rateText}`;
+                            })()
+                            : `已接入 ${linkedAudioTracks.length} 条音频`}
+                    </span>
+                </div>
+            ) : null}
             <div className={`absolute inset-0 ${presentation.showPoster ? "opacity-100" : "opacity-0"}`}>
                 <InactiveVideoPreview node={node} theme={theme} onPlay={() => onMediaPlayRequest?.(node.id)} hoverEnabled={!mediaActive} hydrateEnabled={!mediaActive} showPlayButton={!mediaActive} />
             </div>
@@ -576,7 +598,7 @@ function VideoNodeContent({ node, theme, mediaActive = false, onMediaPlayRequest
             {previewError ? <div role="status" className="absolute inset-0 z-[var(--node-z-overlay)] flex flex-col items-center justify-center gap-3 bg-black/80 px-4 text-center text-xs text-white/80"><span>{previewError}</span><button type="button" data-canvas-no-zoom className="rounded border px-3 py-1 focus-visible:outline" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); setPlaybackError(false); retry(); }}>重新加载</button></div> : null}
             {mediaActive && url ? (
                 <div className={`absolute ${presentation.showVideo ? "opacity-100" : "pointer-events-none opacity-0"}`} style={{ width: fitWidth, height: Math.round(fitHeight) }}>
-                    <CanvasNodeVideoPlayer key={retryEpoch} src={url} mimeType={compatible ? "video/mp4" : node.metadata?.mimeType} title={node.title || "视频"} hasAudio={inferVideoHasAudio(node.metadata)} autoPlay preload="metadata" brandColor={theme.accent.primary} className="h-full w-full rounded-[var(--node-radius)] bg-black" dataCanvasNoZoom onFirstFramePresented={() => { setFirstFramePresented(true); recordCanvasVideoDiagnostic(node, "first_frame", playerBoxRef.current?.querySelector("video")); }} onError={recoverVideoPlayback} onAskAssistantAtTime={askVideoAtTime ? (seconds) => askVideoAtTime(node, seconds) : undefined}>
+                    <CanvasNodeVideoPlayer key={retryEpoch} src={url} mimeType={compatible ? "video/mp4" : node.metadata?.mimeType} title={node.title || "视频"} hasAudio={inferVideoHasAudio(node.metadata)} linkedAudioTracks={linkedAudioTracks} autoPlay preload="metadata" brandColor={theme.accent.primary} className="h-full w-full rounded-[var(--node-radius)] bg-black" dataCanvasNoZoom onFirstFramePresented={() => { setFirstFramePresented(true); recordCanvasVideoDiagnostic(node, "first_frame", playerBoxRef.current?.querySelector("video")); }} onError={recoverVideoPlayback} onAskAssistantAtTime={askVideoAtTime ? (seconds) => askVideoAtTime(node, seconds) : undefined}>
                         {activeEntry && activeEntry.text.trim() ? <CanvasSubtitleOverlay text={activeEntry.text} highlight={activeHighlight} style={subtitleStyle} /> : null}
                     </CanvasNodeVideoPlayer>
                 </div>

@@ -9,10 +9,26 @@ import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import type { GenerationTask } from "@/services/api/task-center";
 import { assistantProposalProgress } from "@/pages/canvas/canvas-assistant-copy";
 import { applyGeneratedMediaResultMetadata, videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
+import { canvasNodeFailureExplanation } from "@/lib/canvas/canvas-depth-capture";
 
 function node(metadata: CanvasNodeData["metadata"]): CanvasNodeData {
     return { id: "n1", type: CanvasNodeType.Image, title: "镜头", position: { x: 0, y: 0 }, width: 100, height: 100, metadata };
 }
+
+test("the canvas keeps the Muse restart hint while a submitted task remains recoverable", () => {
+    const result = canvasNodeFailureExplanation({
+        ...node({
+            status: "error",
+            generationErrorCode: "submission_uncertain",
+            errorDetails: "本机 Muse2API 服务已掉线，无法查询已提交的任务。请重启 Muse2API 服务（若由终端启动，请回到原终端重启），再查询原任务，不要重复生成。",
+            taskOutcome: { phase: "retrievable", regenerate: "blocked", reason: "provider_result_pending" },
+        }),
+        type: CanvasNodeType.Video,
+    });
+    expect(result.reason).toContain("Muse2API 服务已掉线");
+    expect(result.action).toContain("请重启 Muse2API 服务");
+    expect(result.blockManualRetry).toBe(true);
+});
 
 const succeededTask: GenerationTask = {
     id: "task-1",

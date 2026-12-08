@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { canvasAudioPlayback, getCanvasAudioPlaybackSnapshot, seekCanvasAudio, subscribeCanvasAudioNode, toggleCanvasAudio } from "../src/services/canvas-audio-playback";
+import { canvasAudioPlayback, getCanvasAudioPlaybackSnapshot, seekCanvasAudio, setCanvasAudioPlaybackRate, subscribeCanvasAudioNode, toggleCanvasAudio } from "../src/services/canvas-audio-playback";
 
 type AudioEventName = "loadedmetadata" | "timeupdate" | "playing" | "pause" | "ended" | "error" | "durationchange";
 
@@ -8,6 +8,8 @@ class FakeAudio {
     static instances: FakeAudio[] = [];
     currentTime = 0;
     duration = 3;
+    playbackRate = 1;
+    preservesPitch = false;
     preload = "";
     src = "";
     private readonly handlers = new Map<AudioEventName, Set<() => void>>();

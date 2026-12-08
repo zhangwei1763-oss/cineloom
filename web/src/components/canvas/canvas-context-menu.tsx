@@ -100,6 +100,8 @@ type CanvasNodeContextMenuProps = {
     extractingAudioNode?: boolean;
     extractingDialogue?: boolean;
     trimmingVideo?: boolean;
+    exportingVideo?: boolean;
+    onExportMp4?: () => void;
     onExtractAudio?: () => void;
     onExtractAudioNode?: () => void;
     onExtractDialogue?: () => void;
@@ -157,6 +159,8 @@ export function CanvasNodeContextMenu({
     extractingAudioNode = false,
     extractingDialogue = false,
     trimmingVideo = false,
+    exportingVideo,
+    onExportMp4,
     onExtractAudio,
     onExtractAudioNode,
     onExtractDialogue,
@@ -346,6 +350,9 @@ export function CanvasNodeContextMenu({
                                     ) : (
                                         <>
                                             <MenuButton icon={<Maximize2 />} label="全景预览" disabled={!canOpenPreview} onClick={() => runAction(onViewMedia)} />
+                                            {onExportMp4 ? (
+                                                <MenuButton icon={<Download />} label={exportingVideo ? "正在导出 MP4" : "导出 MP4"} disabled={!hasVideoPayload || exportingVideo} onClick={() => runAction(onExportMp4)} />
+                                            ) : null}
                                             {onContinueVideoRelay ? (
                                                 <MenuButton
                                                     icon={<PlaySquare />}

@@ -113,6 +113,9 @@ function explanationMatchesAuthoritativeOutcome(outcome: TaskOutcome, explanatio
     if (outcome.phase === "retrievable") {
         if (outcome.reason === "delivery_pending") return DELIVERY_PENDING_EXPLANATION_CATEGORIES.has(explanation.category);
         if (outcome.reason === "submission_unknown") return explanation.category === "submission_uncertain";
+        if (outcome.reason === "provider_result_pending" && explanation.category === "submission_uncertain") {
+            return explanation.reason === "本机 Muse2API 服务已掉线，无法查询已提交的任务";
+        }
         return false;
     }
     if (outcome.phase === "failed" && outcome.reason === "result_unrecoverable" && explanation.category === "timeout" && explanation.uncertain) {

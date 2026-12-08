@@ -26,18 +26,24 @@ class CDP:
             self._id += 1
             mid = self._id
             self.ws.send(json.dumps({"id": mid, "method": method, "params": params or {}}))
-            deadline = time.time() + (timeout or self.timeout)
-            while time.time() < deadline:
-                try:
-                    msg = json.loads(self.ws.recv())
-                except websocket.WebSocketTimeoutException:
-                    continue
-                except Exception:  # noqa: BLE001
-                    continue
-                if msg.get("id") == mid:
-                    if "error" in msg:
-                        raise CDPError(f"{method}: {msg['error']}")
-                    return msg
+            deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
+            previous_timeout = self.ws.gettimeout()
+            try:
+                while (remaining := deadline - time.monotonic()) > 0:
+                    self.ws.settimeout(remaining)
+                    try:
+                        raw = self.ws.recv()
+                    except websocket.WebSocketTimeoutException:
+                        break
+                    if not raw:  # websocket-client returns an empty string on a close frame.
+                        raise websocket.WebSocketConnectionClosedException("Chrome 已断开调试连接")
+                    msg = json.loads(raw)
+                    if msg.get("id") == mid:
+                        if "error" in msg:
+                            raise CDPError(f"{method}: {msg['error']}")
+                        return msg
+            finally:
+                self.ws.settimeout(previous_timeout)
             raise TimeoutError(f"CDP {method} 超时")
 
     def js(self, expr: str, await_promise: bool = False, timeout: float | None = None):

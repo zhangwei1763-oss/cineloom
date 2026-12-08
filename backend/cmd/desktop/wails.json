@@ -11,5 +11,8 @@
   "wailsjsdir": "frontend/wailsjs",
   "author": {
     "name": "CineLoom"
+  },
+  "info": {
+    "productVersion": "1.0.0"
   }
 }

@@ -134,6 +134,9 @@ export function CanvasTimelineDialog({
         finalizingExport,
         exportPercent,
         exportDetail,
+        savedPath,
+        hasUnsavedRender,
+        canSaveRenderAs,
         isExportBusy,
         isFinalizingExport,
         abortExport,
@@ -825,6 +828,9 @@ export function CanvasTimelineDialog({
                     exportPercent={exportPercent}
                     exportDetail={exportDetail}
                     finalizingExport={finalizingExport}
+                    savedPath={savedPath}
+                    hasUnsavedRender={hasUnsavedRender}
+                    onSaveRenderedAs={canSaveRenderAs ? () => void handleExport(true) : undefined}
                     saving={saving}
                     hasRenderableMedia={hasRenderableMedia}
                     hasSubtitleTargetNode={hasSubtitleTargetNode}

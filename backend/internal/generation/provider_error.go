@@ -209,6 +209,10 @@ func ClassifyError(err error) Failure {
 	if errors.As(err, &unknown) {
 		return normalizeFailure(Failure{Category: CategorySubmissionUncertain, Uncertain: true, Retryable: false})
 	}
+	var museOffline museLocalOfflineError
+	if errors.As(err, &museOffline) {
+		return museOffline.failure()
+	}
 	var managed *beeftv.MediaTaskError
 	if errors.As(err, &managed) {
 		category := managedFailureCategory(managed)

@@ -26,6 +26,8 @@ import { depthCaptureTaskMetadata, depthCaptureWaitFailureMetadata } from "@/lib
 import { captureVideoFrames, resolveVideoFramePresetTimeMs } from "@/lib/canvas/canvas-video-frame";
 import { resolveCanvasVideoDurationMs } from "@/lib/canvas/canvas-video-duration";
 import { buildVideoFrameNodes } from "@/lib/canvas/canvas-video-frame-nodes";
+import { getContextResourceNodes } from "@/lib/canvas/canvas-resource-references";
+import { canvasVideoCompositionInput } from "@/lib/canvas/canvas-video-linked-audio";
 import { mergeVideos, warmFFmpeg, type MergeVideoProgress } from "@/lib/canvas/canvas-video-merge";
 import { cropVideo, extractVideoAudio, removeAudioFromVideo, trimVideoSegment } from "@/lib/canvas/canvas-video-segment";
 import { applyInlineVideoTrimMetadata, normalizeInlineVideoTrimRange, type InlineVideoTrimRange } from "@/lib/canvas/canvas-video-inline-trim";
@@ -707,7 +709,7 @@ export function useCanvasVideoTools({
         if (mergeVideoRunningRef.current) return;
         const requestedIds = new Set(videoNodeIds);
         const videos = nodesRef.current
-            .filter((node) => requestedIds.has(node.id) && node.type === CanvasNodeType.Video && Boolean(node.metadata?.content))
+            .filter((node) => requestedIds.has(node.id) && node.type === CanvasNodeType.Video && Boolean(node.metadata?.content || node.metadata?.storageKey))
             .sort((left, right) => {
                 const leftShot = left.metadata?.shotIndex ?? Number.MAX_SAFE_INTEGER;
                 const rightShot = right.metadata?.shotIndex ?? Number.MAX_SAFE_INTEGER;
@@ -720,14 +722,15 @@ export function useCanvasVideoTools({
         mergeVideoRunningRef.current = true;
         setMergeVideoProgress({ phase: "reading", progress: 0 });
         try {
-            const blob = await operation.wait(mergeVideos(videos.map((node) => ({ id: node.id, url: node.metadata?.content, storageKey: node.metadata?.storageKey })), (value) => operation.run(() => setMergeVideoProgress(value))));
+            const inputs = videos.map((node) => canvasVideoCompositionInput(node, getContextResourceNodes(node.id, nodesRef.current, connectionsRef.current)));
+            const blob = await operation.wait(mergeVideos(inputs, (value) => operation.run(() => setMergeVideoProgress(value)), operation.signal));
             setMergeVideoProgress({ phase: "saving", progress: 98 });
             const uploaded = await operation.wait(storeGeneratedVideo({ blob }));
             const size = fitNodeSize(uploaded.width || 1280, uploaded.height || 720, VIDEO_NODE_MAX_SIZE.width, VIDEO_NODE_MAX_SIZE.height);
             const left = Math.max(...videos.map((node) => node.position.x + node.width)) + 120;
             const top = Math.min(...videos.map((node) => node.position.y));
             const mergedNode = createCanvasNode(CanvasNodeType.Video, { x: left + size.width / 2, y: top + size.height / 2 }, mediaResultMetadata("derived", {
-                ...videoMetadata(uploaded), prompt: `按选中顺序合并 ${videos.length} 段视频`,
+                ...videoMetadata(uploaded), prompt: `按画布顺序合并 ${videos.length} 段视频`,
                 workflowKind: "final", workflowTitle: "合并成片", videoEditOperation: "concat",
                 videoMergeSourceNodeIds: videos.map((node) => node.id), status: NODE_STATUS_SUCCESS,
             }));
@@ -755,6 +758,7 @@ export function useCanvasVideoTools({
             if (!operation.isCurrent()) return;
             message.error(error instanceof Error ? error.message : "视频合并失败");
         } finally {
+            operation.dispose();
             if (operation.isCurrent()) {
                 mergeVideoRunningRef.current = false;
                 window.setTimeout(() => operation.run(() => setMergeVideoProgress(null)), 700);

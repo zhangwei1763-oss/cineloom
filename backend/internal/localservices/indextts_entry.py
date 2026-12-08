@@ -255,6 +255,18 @@ class Speech(BaseModel):
     speed: float = Field(default=1, ge=0.75, le=1.5)
 
 
+def _detect_speech_language(text: str) -> str:
+    # infer_v2_5 uses uppercase language tags. Kana identifies Japanese even
+    # when the sentence also contains kanji; Han without kana defaults to Chinese.
+    if re.search(r"[\u3041-\u3096\u30a1-\u30fa\uff66-\uff9d]", text):
+        return "JA"
+    has_han = bool(re.search(r"[\u3400-\u9fff\U00020000-\U000323af]", text))
+    has_latin = bool(re.search(r"[A-Za-z]{2,}", text))
+    if has_han:
+        return "ZHEN" if has_latin else "ZH"
+    return "EN" if has_latin else "ZH"
+
+
 def _synthesize_to_file(text: str, spk_path: Path, speed: float) -> tuple[str, str]:
     tmp_dir = tempfile.mkdtemp(prefix="cineloom-tts-")
     spk_copy = os.path.join(tmp_dir, "ref.wav")
@@ -270,13 +282,11 @@ def _synthesize_to_file(text: str, spk_path: Path, speed: float) -> tuple[str, s
             "spk_audio_prompt": spk_copy,
             "text": text,
             "output_path": out_wav,
+            "lang": _detect_speech_language(text),
             "emo_alpha": 0.65,
             "verbose": False,
         }
-        try:
-            eng.infer(**kwargs, duration_factor=1.0 / speed)
-        except TypeError:
-            eng.infer(**kwargs)
+        eng.infer(**kwargs, duration_factor=1.0 / speed)
         if not os.path.isfile(out_wav) or os.path.getsize(out_wav) == 0:
             raise RuntimeError("IndexTTS2 未生成有效音频文件")
         return tmp_dir, out_wav

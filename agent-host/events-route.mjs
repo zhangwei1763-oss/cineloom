@@ -41,9 +41,10 @@ export async function handleEventsRoute(req, res, {
       const userText = String(body.userText || message).trim() || message;
       const revisionBefore = Number(body.revisionBefore || 0);
       const wakeText = `<canvas_event kind="${cleanKind}">\n${message}\n</canvas_event>`;
+      const oneClickProduce = Boolean(body.oneClickProduce || entry.oneClickProduce);
       const content = [{
         type: 'text',
-        text: `${turnContextPrefix({ canvasId })}\n${mediaCapabilityContext({ api: modelApi, modelId })}\n${toolCallCapabilityContext({ api: modelApi, modelId })}\n${wakeText}`,
+        text: `${turnContextPrefix({ canvasId, oneClickProduce })}\n${mediaCapabilityContext({ api: modelApi, modelId })}\n${toolCallCapabilityContext({ api: modelApi, modelId })}\n${wakeText}`,
       }];
       const permissionMode = typeof durable.resolvedPermissionMode === 'function'
         ? await durable.resolvedPermissionMode(entry, body.permissionMode)

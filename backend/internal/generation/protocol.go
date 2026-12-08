@@ -119,6 +119,9 @@ func RunProtocolAdapterTaskWithPolicy(ctx context.Context, input Input, adapter 
 			body, responseType, err = ExecuteProtocolBinaryRequest(WithRequestKind(ctx, "create"), input.Config, spec)
 		}
 		if err != nil {
+			if offline, ok := asMuseLocalOffline(input.Config, adapter.Metadata().ID, "", err); ok {
+				return nil, offline
+			}
 			if input.Mode == "video" {
 				return nil, UncertainVideoSubmission(ctx, err)
 			}
@@ -166,6 +169,9 @@ func RunProtocolAdapterTaskWithPolicy(ctx context.Context, input Input, adapter 
 		}
 		body, err := ExecuteProtocolRequest(WithRequestKind(ctx, "poll"), input.Config, spec)
 		if err != nil {
+			if offline, ok := asMuseLocalOffline(input.Config, adapter.Metadata().ID, taskID, err); ok {
+				return VideoPollOutcome{}, offline
+			}
 			var httpErr HTTPError
 			if input.Mode == "image" && errors.As(err, &httpErr) && httpErr.StatusCode == 404 {
 				// Losing an accepted image task's query endpoint does not prove
@@ -282,6 +288,9 @@ func QueryProtocolAdapterVideoTask(ctx context.Context, input Input, adapter pro
 	}
 	body, err := ExecuteProtocolRequest(WithRequestKind(ctx, "poll"), input.Config, spec)
 	if err != nil {
+		if offline, ok := asMuseLocalOffline(input.Config, adapter.Metadata().ID, taskID, err); ok {
+			return nil, "", offline
+		}
 		return nil, "", err
 	}
 	state, err := adapter.ParsePoll(ctx, pollContext, body)

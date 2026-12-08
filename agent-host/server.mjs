@@ -849,6 +849,11 @@ const server = http.createServer(async (req, res) => {
       const entry = body.continuationId
         ? await durable.ensureCurrentSession(canvasId, chosen)
         : await durable.ensureSession(canvasId, requestedSessionId, { handoffLegacy: true });
+      if (!body.continuationId) {
+        entry.oneClickProduce = body.oneClickProduce === true;
+      } else if (body.oneClickProduce === undefined && entry.oneClickProduce) {
+        body.oneClickProduce = true;
+      }
       const content = await attachmentContent(body,turnId,ops.opsRequest);
       content[0].text = `${turnContextPrefix(body)}\n${mediaCapabilityContext({ api: MODEL_API, modelId: MODEL_ID, originalVideoReview: body.originalVideoReview === true })}\n${toolCallCapabilityContext({ api: MODEL_API, modelId: MODEL_ID })}\n${content[0].text}`;
       let result = null;

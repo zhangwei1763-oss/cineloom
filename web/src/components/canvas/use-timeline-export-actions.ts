@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { exportTimelineFcpxmlPackage } from "@/lib/timeline/timeline-fcpxml";
-import { downloadOwnedOrBrowserMedia, saveOwnedOrBrowserVideoBlob } from "@/services/desktop-media-save";
+import { downloadOwnedOrBrowserMedia, isWailsNativeShell, saveOwnedOrBrowserVideoBlob, saveTimelineRenderToDownloads } from "@/services/desktop-media-save";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { TimelineProject } from "@/types/timeline";
 
@@ -42,11 +42,18 @@ export function useTimelineExportActions({
     const [finalizingExport, setFinalizingExport] = useState(false);
     const [exportPercent, setExportPercent] = useState(0);
     const [exportDetail, setExportDetail] = useState("");
+    const [savedPath, setSavedPath] = useState("");
+    const [unsavedRender, setUnsavedRender] = useState<{ draft: TimelineProject; nodes: CanvasNodeData[]; projectId?: string; result: TimelineRenderOutcome } | null>(null);
     const finalizingExportRef = useRef(false);
     const exportControllerRef = useRef<AbortController | null>(null);
+    const reusableRender = unsavedRender?.draft === draft && unsavedRender.nodes === nodes && unsavedRender.projectId === projectId ? unsavedRender.result : null;
 
     useEffect(() => {
-        if (!open) exportControllerRef.current?.abort();
+        if (!open) {
+            exportControllerRef.current?.abort();
+            setSavedPath("");
+            setUnsavedRender(null);
+        }
         return () => exportControllerRef.current?.abort();
     }, [open]);
 
@@ -78,18 +85,42 @@ export function useTimelineExportActions({
         });
     }, [draft, nodes, projectId]);
 
-    const handleExport = useCallback(async () => {
+    const handleExport = useCallback(async (saveAs = false) => {
         if (exportControllerRef.current) return;
+        setSavedPath("");
         try {
-            const outcome = await runRender();
+            if (reusableRender) {
+                exportControllerRef.current = new AbortController();
+                setExporting(true);
+            }
+            const outcome = reusableRender ?? await runRender();
+            if (exportControllerRef.current?.signal.aborted) return;
+            setUnsavedRender({ draft, nodes, projectId, result: outcome });
             finalizingExportRef.current = true;
             setFinalizingExport(true);
-            setExportDetail("正在保存成片");
+            setExportPercent(100);
             const fileName = `${defaultBaseTitle}.mp4`;
+            const directSave = outcome.mode === "native" && !saveAs
+                ? saveTimelineRenderToDownloads(fileName, outcome.resourceId, defaultBaseTitle)
+                : null;
+            if (directSave) {
+                setExportDetail("渲染完成，正在写入下载目录…");
+                const result = await directSave;
+                setSavedPath(result.savedPath);
+                setUnsavedRender(null);
+                message.success("成片已保存到下载目录");
+                return;
+            }
+            setExportDetail(isWailsNativeShell()
+                ? "渲染完成，请在系统保存窗口选择位置；取消可重新保存，不用重新渲染"
+                : "渲染完成，正在下载成片…");
             const saved = outcome.mode === "native"
                 ? await downloadOwnedOrBrowserMedia({ fileName, resourceId: outcome.resourceId })
                 : await saveOwnedOrBrowserVideoBlob(fileName, outcome.blob);
-            if (saved === "saved") message.success("成片导出完成");
+            if (saved === "saved") {
+                setUnsavedRender(null);
+                message.success("成片导出完成");
+            }
         } catch (error) {
             if (!(error instanceof DOMException && error.name === "AbortError")) {
                 message.error(error instanceof Error ? error.message : "导出失败");
@@ -97,7 +128,7 @@ export function useTimelineExportActions({
         } finally {
             finishExport();
         }
-    }, [defaultBaseTitle, finishExport, message, runRender]);
+    }, [defaultBaseTitle, draft, finishExport, message, nodes, projectId, reusableRender, runRender]);
 
     const handleExportFcpxml = useCallback(async () => {
         if (exportControllerRef.current) return;
@@ -174,6 +205,9 @@ export function useTimelineExportActions({
         finalizingExport,
         exportPercent,
         exportDetail,
+        savedPath,
+        hasUnsavedRender: Boolean(reusableRender),
+        canSaveRenderAs: isWailsNativeShell(),
         isExportBusy: () => Boolean(exportControllerRef.current),
         isFinalizingExport: () => finalizingExportRef.current,
         abortExport,

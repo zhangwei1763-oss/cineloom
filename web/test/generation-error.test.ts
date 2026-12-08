@@ -3,6 +3,23 @@ import { describe, expect, test } from "bun:test";
 import { ApiError } from "../src/services/api/request";
 import { redactLocalPaths } from "../src/lib/local-path-redaction";
 
+test("local Muse outage shows how to restart, without offering duplicate submission on a lost poll", () => {
+    const restart = "请重启 Muse2API 服务（若由终端启动，请回到原终端重启）";
+    for (const [code, reason, action, blocked] of [
+        ["request_not_sent", "本次请求尚未提交", restart + "后重试", false],
+        ["submission_uncertain", "无法查询已提交的任务", restart + "，再查询原任务，不要重复生成", true],
+    ] as const) {
+        const message = `本机 Muse2API 服务已掉线，${reason}。${action}。`;
+        for (const value of [{ code, message }, message]) {
+            const failure = explainGenerationError(value);
+            expect(failure.category).toBe(code);
+            expect(failure.reason).toContain("Muse2API 服务已掉线");
+            expect(failure.action).toBe(action);
+            expect(failure.blockManualRetry).toBe(blocked);
+        }
+    }
+});
+
 test("reference transport admission identifies blocked inputs and survives persisted display", () => {
     const message = "当前渠道需要在线素材链接：参考图片 2、参考视频 1无法直接读取。请替换为可访问的 HTTPS 链接，或切换支持本地素材的渠道";
     const failure = explainGenerationError(new ApiError(message, { status: 400, reason: "reference_media_requires_url" }));

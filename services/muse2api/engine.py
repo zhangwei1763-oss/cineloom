@@ -369,10 +369,39 @@ class MuseEngine:
     def _debug_url(self):
         return f"http://127.0.0.1:{self.cfg.cdp_port}/json/version"
 
+    def _connect_browser(self):
+        info = http_json(self._debug_url(), timeout=2)
+        browser = CDP(info["webSocketDebuggerUrl"], timeout=3)
+        try:
+            browser.send("Browser.getVersion", timeout=2)
+        except Exception:
+            browser.close()
+            raise
+        browser.timeout = 15
+        return browser
+
     def start(self):
         with self._start_lock:
-            if self.proc and self.proc.poll() is None and self.browser:
-                return
+            owned_running = self.proc is not None and self.proc.poll() is None
+            if self.browser is not None:
+                if self.proc is None or owned_running:
+                    try:
+                        self.browser.send("Browser.getVersion", timeout=2)
+                        return
+                    except Exception as exc:
+                        log.warning("Muse 浏览器调试连接失效（%s），重新连接独立浏览器", type(exc).__name__)
+                self.browser.close()
+                self.browser = None
+            if owned_running or self.proc is None:
+                try:
+                    self.browser = self._connect_browser()
+                    return
+                except Exception as exc:
+                    if owned_running:
+                        # Do not kill a running browser; other accounts may still be using it.
+                        raise MuseGenerationError(
+                            f"Muse 独立浏览器仍在运行，但调试连接暂不可用（{type(exc).__name__}）；未回退共享标签页或直连"
+                        ) from None
             env = dict(os.environ)
             env.setdefault("HOME", self.cfg.home_dir)
             env["PATH"] = (self.cfg.extra_path + os.pathsep + env.get("PATH", "")) if self.cfg.extra_path else env.get("PATH", "")
@@ -397,16 +426,6 @@ class MuseEngine:
                 args.append(f"--proxy-server={default_proxy}")
                 args.append("--proxy-bypass-list=<-loopback>")
             args.append("about:blank")
-            # 尝试复用已有健康 CDP
-            if not self.proc:
-                try:
-                    v = http_json(self._debug_url(), timeout=1)
-                    if v and "webSocketDebuggerUrl" in v:
-                        self.browser = CDP(v["webSocketDebuggerUrl"], timeout=180)
-                        return
-                except Exception:
-                    pass
-
             # 清理残留锁
             for lock_name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
                 lp = os.path.join(self.cfg.profile_dir, lock_name)
@@ -427,8 +446,7 @@ class MuseEngine:
             last = None
             for _ in range(90):
                 try:
-                    v = http_json(self._debug_url(), timeout=2)
-                    self.browser = CDP(v["webSocketDebuggerUrl"], timeout=180)
+                    self.browser = self._connect_browser()
                     return
                 except Exception as exc:  # noqa: BLE001
                     last = exc
@@ -541,6 +559,7 @@ class MuseEngine:
             error = MuseProxyError if proxy else MuseGenerationError
             raise error("浏览器未连接，无法创建独立账号会话；未回退共享标签页")
         page = None
+        stage = "创建隔离上下文"
         try:
             if proxy:
                 relay = HTTPProxyRelay(proxy)
@@ -559,12 +578,14 @@ class MuseEngine:
             self.current_context_id = ctx_id
             with self._contexts_lock:
                 self._active_contexts.add(ctx_id)
+            stage = "创建隔离页面"
             t_res = self.browser.send("Target.createTarget", {
                 "url": "about:blank", "browserContextId": ctx_id,
             })
             target_id = t_res.get("result", {}).get("targetId")
             if not target_id:
                 raise MuseGenerationError("Chromium 未返回独立页面 ID")
+            stage = "初始化隔离页面"
             ws_url = f"ws://127.0.0.1:{self.cfg.cdp_port}/devtools/page/{target_id}"
             page = CDP(ws_url, timeout=180)
             page.send("Network.enable")
@@ -575,7 +596,8 @@ class MuseEngine:
                 "browserContextId": ctx_id,
             })
             return page
-        except Exception:
+        except Exception as exc:
+            log.warning("Muse 独立浏览器会话失败（阶段=%s，异常=%s）", stage, type(exc).__name__)
             if page:
                 try:
                     page.close()

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
-import { Maximize2, Minimize2, Pause, Play, Sparkles, Volume2, VolumeX, X } from "lucide-react";
+import { Maximize2, Minimize2, Music2, Pause, Play, Sparkles, Volume2, VolumeX, X } from "lucide-react";
 
+import { useSyncedCanvasVideoAudio, type SyncedCanvasAudioTrack } from "@/hooks/use-synced-canvas-video-audio";
 import { useVideoAudioTrack } from "@/hooks/use-video-audio-track";
+import { normalizeCanvasAudioPlaybackRate } from "@/services/canvas-audio-playback";
 import { isUndecodableVideoTrack, isVideoSpaceShortcutIgnoredTarget, normalizeVideoPlayerMimeType } from "@/lib/video-player-policy";
 
 type FullscreenDocument = Document & {
@@ -25,6 +27,7 @@ export type CanvasNodeVideoPlayerProps = {
     autoPlay?: boolean;
     dataCanvasNoZoom?: boolean;
     hasAudio?: boolean;
+    linkedAudioTracks?: readonly SyncedCanvasAudioTrack[];
     children?: ReactNode;
     onPlay?: () => void;
     onError?: () => void;
@@ -102,6 +105,7 @@ export function CanvasNodeVideoPlayer({
     autoPlay = false,
     dataCanvasNoZoom = true,
     hasAudio,
+    linkedAudioTracks,
     children,
     onPlay,
     onError,
@@ -126,7 +130,13 @@ export function CanvasNodeVideoPlayer({
 
     const normalizedType = normalizeVideoPlayerMimeType(mimeType);
     const { detectedHasAudio, noAudio, probeVideoAudio } = useVideoAudioTrack(src, hasAudio);
+    const linkedTrackList = linkedAudioTracks ?? [];
+    const hasLinkedAudio = linkedTrackList.length > 0;
     const effectiveMuted = noAudio || userMuted;
+    const muteDisabled = noAudio && !hasLinkedAudio;
+    const displayMuted = hasLinkedAudio ? userMuted : effectiveMuted;
+
+    useSyncedCanvasVideoAudio(videoRef, linkedTrackList, userMuted);
 
     useEffect(() => {
         const video = videoRef.current;
@@ -393,6 +403,24 @@ export function CanvasNodeVideoPlayer({
                 <source src={src} type={normalizedType} />
             </video>
             {children}
+            {hasLinkedAudio ? (
+                <div
+                    role="status"
+                    aria-label="已接入外部音频同步播放"
+                    className="pointer-events-none absolute left-2.5 top-2.5 z-[var(--node-z-overlay)] inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/65 px-2.5 py-1 text-[11px] font-medium text-white/95"
+                >
+                    <Music2 className="size-3 shrink-0" aria-hidden="true" />
+                    <span>
+                        {linkedTrackList.length === 1
+                            ? (() => {
+                                const rate = normalizeCanvasAudioPlaybackRate(linkedTrackList[0]?.playbackRate);
+                                const rateText = Math.abs(rate - 1) > 0.001 ? ` · ${Number.isInteger(rate) ? rate : rate}x` : "";
+                                return `已接入音频${rateText}`;
+                            })()
+                            : `已接入 ${linkedTrackList.length} 条音频`}
+                    </span>
+                </div>
+            ) : null}
             {isFullscreen ? (
                 <button
                     type="button"
@@ -466,22 +494,22 @@ export function CanvasNodeVideoPlayer({
                 ) : null}
                 <button
                     type="button"
-                    aria-label={effectiveMuted ? "取消静音" : "静音"}
-                    aria-disabled={noAudio}
-                    disabled={noAudio}
+                    aria-label={displayMuted ? "取消静音" : "静音"}
+                    aria-disabled={muteDisabled}
+                    disabled={muteDisabled}
                     className="grid size-7 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
                     onClick={() => {
-                        if (noAudio) return;
+                        if (muteDisabled) return;
                         const nextMuted = !userMuted;
                         const video = videoRef.current;
-                        if (video) {
+                        if (video && !noAudio) {
                             if (!nextMuted && video.volume === 0) video.volume = 1;
                             video.muted = nextMuted;
                         }
                         setUserMuted(nextMuted);
                     }}
                 >
-                    {effectiveMuted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
+                    {displayMuted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
                 </button>
                 <button
                     type="button"

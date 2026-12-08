@@ -62,6 +62,8 @@ type CanvasProjectContextMenuProps = {
     extractingAudioNode?: boolean;
     extractingDialogue?: boolean;
     trimmingVideo?: boolean;
+    exportingVideo?: boolean;
+    onExportMp4?: (node: CanvasNodeData) => void;
     onExtractAudioFromVideo?: (node: CanvasNodeData) => void;
     onExtractAudioNodeFromVideo?: (node: CanvasNodeData) => void;
     onExtractDialogueFromVideo?: (node: CanvasNodeData) => void;
@@ -196,6 +198,8 @@ export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props 
             extractingAudioNode={props.extractingAudioNode}
             extractingDialogue={props.extractingDialogue}
             trimmingVideo={props.trimmingVideo}
+            exportingVideo={props.exportingVideo}
+            onExportMp4={props.onExportMp4 && node?.type === CanvasNodeType.Video ? () => props.onExportMp4?.(node) : undefined}
             onExtractAudio={
                 props.onExtractAudioFromVideo
                     ? () => {

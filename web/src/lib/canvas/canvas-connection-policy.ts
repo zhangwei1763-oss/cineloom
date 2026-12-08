@@ -30,13 +30,21 @@ export function resolveRenderedCanvasConnections(
     ));
 }
 
+export function isAudioToVideoSyncConnection(
+    source?: Pick<CanvasNodeData, "type">,
+    target?: Pick<CanvasNodeData, "type">,
+): boolean {
+    return source?.type === CanvasNodeType.Audio && target?.type === CanvasNodeType.Video;
+}
+
 export function canvasConnectionError(config: AiConfig, nodes: CanvasNodeData[], connections: CanvasConnection[], candidate: ConnectionCandidate, options: CanvasConnectionPolicyOptions = {}) {
     const target = nodes.find((node) => node.id === candidate.toNodeId);
     if (!target) return "找不到连线目标节点";
+    const sourceNode = nodes.find((node) => node.id === candidate.fromNodeId);
+    if (isAudioToVideoSyncConnection(sourceNode, target)) return "";
     if (!canNodeAcceptInputConnection(target)) {
         return isCanvasMediaNode(target) ? "该素材卡片不支持接收上游输入，请从右侧加号继续生成" : "当前节点不支持接收连线输入";
     }
-    const sourceNode = nodes.find((node) => node.id === candidate.fromNodeId);
     if (sourceNode?.type === CanvasNodeType.Upscale && target.type !== CanvasNodeType.Image && target.type !== CanvasNodeType.Video) return "超分节点右侧只连接图片或视频结果节点";
     const acceptedInputKinds = getNodeAcceptedInputKinds(target.type);
     if (acceptedInputKinds.length) {

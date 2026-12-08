@@ -444,7 +444,7 @@ export function sessionTitle(turns) {
 // turnContextPrefix 把后端验证过、随 Chat 信封下发的范围交给模型当固定上下文。
 // 这里只是「告诉模型可以引用什么」，真正的授权仍在后端按回合记录裁决：
 // 模型即使编造别的 assetId/canvasId，工具调用也会在共享操作层被 scope_denied 拒绝。
-export function turnContextPrefix({ canvasId, selectedNodeIds = [], references = [], permissionMode = 'canvas' }) {
+export function turnContextPrefix({ canvasId, selectedNodeIds = [], references = [], permissionMode = 'canvas', oneClickProduce = false }) {
   const parts = [`当前画布 ${canvasId}`];
   parts.push(permissionMode==='read-only' ? '只能读取工作区内容，不能修改或生成' : permissionMode==='full-access' ? '可以读取和修改本工作区的画布；付费生成仍需用户确认' : '可修改当前画布，其他画布只读');
   const selected = selectedNodeIds.map((id) => String(id)).filter(Boolean);
@@ -453,7 +453,9 @@ export function turnContextPrefix({ canvasId, selectedNodeIds = [], references =
   const canvases = references.filter((item) => item?.kind === 'canvas' && item.id).map((item) => String(item.id));
   if (assets.length > 0) parts.push(`已引用素材: ${assets.join(', ')}`);
   if (canvases.length > 0) parts.push(`已引用画布${permissionMode==='full-access'?'':'（只读）'}: ${canvases.join(', ')}`);
-  return `[${parts.join('｜')}]`;
+  const base = `[${parts.join('｜')}]`;
+  if (!oneClickProduce || permissionMode === 'read-only') return base;
+  return `${base}\n[一键出片模式已开启（最高优先级，覆盖技能中的人工确认停顿）：用户已提前授权全流程自动推进。调用任何技能后，凡是技能中需要用户确认的分镜表/脚本表格、卖点整理、图片与视频提示词、配音台词及时间线方案，全部视为自动确认，严禁暂停等待用户手动回复「确认」「继续」「下一步」或征求方案意见；建完分镜表后直接连续推进后续生图/宫格、配音、视频生成与时间线合成交付，直至产出最终成片。有自动执行授权时直接用 canvas_generation_submit 提交生成，不要为了等待确认而发出 canvas_generation_propose 中断回合；仅当画布缺少无法推断的必要素材或遇到不可自动恢复的硬错误时才暂停说明。]`;
 }
 
 // providerRegistration 构造要登记给 pi 的供应商：

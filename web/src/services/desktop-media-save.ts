@@ -4,8 +4,16 @@ import { nanoid } from "nanoid";
 import { sanitizeDownloadFileName } from "@/lib/canvas/canvas-media-download";
 import { isDesktopShellOrigin } from "@/lib/desktop-shell";
 import { getResourceBlob, ownedResourceIdFromMediaRef, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
+import type { DesktopAutoDownloadSaveResult } from "./desktop-runtime";
 
 export type OwnedMediaSaveResult = "saved" | "cancelled";
+
+/** Save an owned render to the configured downloads directory, without a system dialog. */
+export function saveTimelineRenderToDownloads(fileName: string, resourceId: string, projectName: string): Promise<DesktopAutoDownloadSaveResult> | null {
+    const save = typeof window === "undefined" ? undefined : window.go?.main?.DesktopApp?.SaveAutoDownloadedMedia;
+    if (!save) return null;
+    return save(sanitizeDownloadFileName(fileName), resourceId, projectName);
+}
 
 export type DiagnosticBundleSaveOutcome = {
     status: OwnedMediaSaveResult;

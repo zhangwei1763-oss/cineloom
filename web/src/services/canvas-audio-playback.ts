@@ -1,12 +1,38 @@
 import { cacheResourceObjectUrl } from "@/services/resource-blob-cache";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
 
+export const CANVAS_AUDIO_PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+
+export function normalizeCanvasAudioPlaybackRate(rate?: number): number {
+    if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) return 1;
+    return Math.round(Math.min(4, Math.max(0.25, rate)) * 100) / 100;
+}
+
+export function applyAudioPlaybackRate(audio: HTMLAudioElement, rate?: number): number {
+    const normalized = normalizeCanvasAudioPlaybackRate(rate);
+    try {
+        audio.playbackRate = normalized;
+        const pitchAudio = audio as HTMLAudioElement & {
+            preservesPitch?: boolean;
+            mozPreservesPitch?: boolean;
+            webkitPreservesPitch?: boolean;
+        };
+        if ("preservesPitch" in pitchAudio) pitchAudio.preservesPitch = true;
+        if ("mozPreservesPitch" in pitchAudio) pitchAudio.mozPreservesPitch = true;
+        if ("webkitPreservesPitch" in pitchAudio) pitchAudio.webkitPreservesPitch = true;
+    } catch {
+        // Ignore environments with read-only playbackRate mocks.
+    }
+    return normalized;
+}
+
 export type CanvasAudioSource = {
     nodeId: string;
     content: string;
     storageKey?: string;
     mimeType?: string;
     durationMs?: number;
+    playbackRate?: number;
 };
 
 export type CanvasAudioPlaybackPhase = "idle" | "loading" | "playing" | "paused" | "ended" | "error";
@@ -16,6 +42,7 @@ export type CanvasAudioPlaybackSnapshot = {
     phase: CanvasAudioPlaybackPhase;
     currentTimeMs: number;
     durationMs: number;
+    playbackRate: number;
     error?: string;
 };
 
@@ -26,6 +53,7 @@ const EMPTY_SNAPSHOT = (nodeId: string): CanvasAudioPlaybackSnapshot => ({
     phase: "idle",
     currentTimeMs: 0,
     durationMs: 0,
+    playbackRate: 1,
 });
 
 class CanvasAudioPlaybackController {
@@ -58,7 +86,11 @@ class CanvasAudioPlaybackController {
     async toggle(source: CanvasAudioSource) {
         const active = this.activeSource;
         const snapshot = this.getSnapshot(source.nodeId);
+        const rate = normalizeCanvasAudioPlaybackRate(source.playbackRate);
         if (active && active.nodeId === source.nodeId && sameSource(active, source)) {
+            this.activeSource = { ...active, playbackRate: rate };
+            if (this.audio) applyAudioPlaybackRate(this.audio, rate);
+            this.update(source.nodeId, { playbackRate: rate });
             if (snapshot.phase === "playing") {
                 this.audio?.pause();
                 return;
@@ -80,6 +112,15 @@ class CanvasAudioPlaybackController {
 
         if (this.activeSource) this.stop(this.activeSource.nodeId);
         return this.begin(source);
+    }
+
+    setPlaybackRate(nodeId: string, rate: number) {
+        const normalized = normalizeCanvasAudioPlaybackRate(rate);
+        if (this.activeSource && this.activeSource.nodeId === nodeId) {
+            this.activeSource = { ...this.activeSource, playbackRate: normalized };
+            if (this.audio) applyAudioPlaybackRate(this.audio, normalized);
+        }
+        this.update(nodeId, { playbackRate: normalized });
     }
 
     pause(nodeId?: string) {
@@ -137,17 +178,19 @@ class CanvasAudioPlaybackController {
 
     private async begin(source: CanvasAudioSource, autoplay = true, seekTimeMs?: number) {
         const token = ++this.generation;
-        this.activeSource = source;
+        const rate = normalizeCanvasAudioPlaybackRate(source.playbackRate);
+        this.activeSource = { ...source, playbackRate: rate };
         this.pendingSeekMs = seekTimeMs == null ? null : Math.max(0, seekTimeMs);
         this.autoplayToken = autoplay ? token : null;
         this.update(source.nodeId, {
             phase: "loading",
             currentTimeMs: this.pendingSeekMs || 0,
             durationMs: source.durationMs || 0,
+            playbackRate: rate,
             error: undefined,
         });
 
-        const url = await resolveAudioSource(source);
+        const url = await resolveCanvasAudioSource(source);
         if (!this.isCurrent(source, token)) return;
         if (!url) {
             this.update(source.nodeId, { phase: "error", error: "音频资源不可用" });
@@ -157,6 +200,7 @@ class CanvasAudioPlaybackController {
         const audio = this.ensureAudio();
         audio.preload = "metadata";
         audio.src = url;
+        applyAudioPlaybackRate(audio, this.activeSource?.playbackRate ?? rate);
         audio.load();
         if (!autoplay && this.autoplayToken !== token) return;
         return this.playActive(source.nodeId, token);
@@ -164,6 +208,7 @@ class CanvasAudioPlaybackController {
 
     private async playActive(nodeId: string, token = this.generation) {
         if (!this.audio || !this.activeSource || this.activeSource.nodeId !== nodeId || token !== this.generation) return;
+        applyAudioPlaybackRate(this.audio, this.activeSource.playbackRate);
         try {
             await this.audio.play();
             if (this.activeSource?.nodeId === nodeId && token === this.generation) this.update(nodeId, { phase: "playing", error: undefined });
@@ -174,6 +219,7 @@ class CanvasAudioPlaybackController {
 
     private async resume(nodeId: string) {
         if (!this.audio || !this.activeSource || this.activeSource.nodeId !== nodeId) return;
+        applyAudioPlaybackRate(this.audio, this.activeSource.playbackRate);
         try {
             await this.audio.play();
             if (this.activeSource?.nodeId === nodeId) this.update(nodeId, { phase: "playing", error: undefined });
@@ -254,7 +300,7 @@ function sameSource(left: CanvasAudioSource, right: CanvasAudioSource) {
     return left.content === right.content && left.storageKey === right.storageKey && left.mimeType === right.mimeType;
 }
 
-async function resolveAudioSource(source: CanvasAudioSource) {
+export async function resolveCanvasAudioSource(source: Pick<CanvasAudioSource, "content" | "storageKey">) {
     if (source.storageKey && resourceIdFromStorageKey(source.storageKey)) {
         const cached = await cacheResourceObjectUrl(source.storageKey).catch(() => "");
         return cached || source.content;
@@ -263,7 +309,7 @@ async function resolveAudioSource(source: CanvasAudioSource) {
 }
 
 function snapshotEqual(left: CanvasAudioPlaybackSnapshot, right: CanvasAudioPlaybackSnapshot) {
-    return left.phase === right.phase && left.currentTimeMs === right.currentTimeMs && left.durationMs === right.durationMs && left.error === right.error;
+    return left.phase === right.phase && left.currentTimeMs === right.currentTimeMs && left.durationMs === right.durationMs && left.playbackRate === right.playbackRate && left.error === right.error;
 }
 
 function mediaErrorMessage(error: unknown) {
@@ -279,3 +325,4 @@ export const toggleCanvasAudio = (source: CanvasAudioSource) => canvasAudioPlayb
 export const pauseCanvasAudio = (nodeId?: string) => canvasAudioPlayback.pause(nodeId);
 export const stopCanvasAudio = (nodeId?: string) => canvasAudioPlayback.stop(nodeId);
 export const seekCanvasAudio = (nodeId: string, timeMs: number, source?: CanvasAudioSource) => canvasAudioPlayback.seek(nodeId, timeMs, source);
+export const setCanvasAudioPlaybackRate = (nodeId: string, rate: number) => canvasAudioPlayback.setPlaybackRate(nodeId, rate);

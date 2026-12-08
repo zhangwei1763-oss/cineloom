@@ -453,8 +453,10 @@ export function CanvasAssistantSidebar(props: Props) {
             onThinkingLevelChange={(level) => void assistant.setThinkingLevel(level)}
             activeMandate={assistant.activeMandate}
             mandateBusy={assistant.mandateBusy}
+            oneClickProduce={assistant.oneClickProduce}
             onCreateMandate={!readOnly && Boolean(assistant.canvasId) ? (input) => void assistant.createMandate(input) : undefined}
             onRevokeMandate={!readOnly && Boolean(assistant.canvasId) ? () => void assistant.revokeActiveMandate() : undefined}
+            onSetOneClickProduce={!readOnly && Boolean(assistant.canvasId) ? (enabled) => void assistant.setOneClickProduce(enabled) : undefined}
             contextUsage={assistant.contextUsage}
             canCompact={Boolean(assistant.sessionId?.startsWith("durable:")) && assistant.turns.length > 0}
             compacting={assistant.compacting}

@@ -224,6 +224,7 @@ func registerAgentProxyTurnRoutes(
 		}
 		var payload struct {
 			PermissionMode  string                    `json:"permissionMode"`
+			OneClickProduce bool                      `json:"oneClickProduce"`
 			CanvasID        string                    `json:"canvasId"`
 			Message         string                    `json:"message"`
 			SelectedNodeIDs []string                  `json:"selectedNodeIds"`
@@ -336,6 +337,7 @@ func registerAgentProxyTurnRoutes(
 			var trusted map[string]any
 			_ = json.Unmarshal(forwarded, &trusted)
 			trusted["permissionMode"] = input.PermissionMode
+			trusted["oneClickProduce"] = payload.OneClickProduce
 			trusted["originalVideoReview"] = false
 			if cfg, ok := svc.(interface{ OriginalVideoReviewEnabled() bool }); ok {
 				trusted["originalVideoReview"] = cfg.OriginalVideoReviewEnabled()

@@ -534,6 +534,15 @@ describe("回合上下文", () => {
             { kind: "asset", id: "a1" }, { kind: "canvas", id: "c2" }, { kind: "asset", id: "a2" }, { kind: "unknown", id: "x" },
         ] })).toBe("[当前画布 c1｜可修改当前画布，其他画布只读｜已引用素材: a1, a2｜已引用画布（只读）: c2]");
     });
+
+    test("一键出片模式在可写权限下追加最高优先级自动确认指令，只读模式不生效", () => {
+        const enabled = turnContextPrefix({ canvasId: "c1", permissionMode: "canvas", oneClickProduce: true });
+        expect(enabled).toContain("一键出片模式已开启");
+        expect(enabled).toContain("全部视为自动确认");
+        expect(enabled).toContain("canvas_generation_submit");
+        const readOnly = turnContextPrefix({ canvasId: "c1", permissionMode: "read-only", oneClickProduce: true });
+        expect(readOnly).not.toContain("一键出片模式已开启");
+    });
 });
 
 describe('会话亲和性透传与升级恢复', () => {

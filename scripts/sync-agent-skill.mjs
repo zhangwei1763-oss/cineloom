@@ -88,16 +88,30 @@ const BUILTIN_OFFICIAL_SKILLS = [
     },
 ];
 
+// Canonical CineLoom packages are published as builtin skills (including their
+// companion files), not copied into the separate agentguide embed tree.
+const BUILTIN_CINELOOM_PACKAGES = [
+    {
+        skill_id: "douyin-pov-commerce",
+        tag: "social",
+        sort_weight: 97,
+        create_time: 1796688000000,
+        update_time: 1796688000000,
+        files: ["references/prompt-template.md", "references/voice-and-timeline.md"],
+    },
+];
+
 function stripFrontmatter(markdown) {
     const match = markdown.match(/^---\n[\s\S]*?\n---\n+/);
     return match ? markdown.slice(match[0].length) : markdown;
 }
 
 const check = process.argv.includes("--check");
+const packagesOnly = process.argv.includes("--packages-only");
 const legacyTarget = join(root, "backend", "internal", "agentguide", "skilldata", "SKILL.md");
 
 let drifted = false;
-for (const name of MANAGED_SKILLS) {
+for (const name of packagesOnly ? [] : MANAGED_SKILLS) {
     const source = join(root, "plugins", "beeftv-skills", "skills", name, "SKILL.md");
     const target = join(root, "backend", "internal", "agentguide", "skilldata", name, "SKILL.md");
     if (!existsSync(source)) {
@@ -117,7 +131,7 @@ for (const name of MANAGED_SKILLS) {
     }
 }
 
-if (existsSync(legacyTarget)) {
+if (!packagesOnly && existsSync(legacyTarget)) {
     if (check) {
         console.error(`存在过时的旧嵌入文件：${legacyTarget}；运行 bun scripts/sync-agent-skill.mjs`);
         drifted = true;
@@ -132,7 +146,7 @@ const byId = new Map(seedSkills.map((item) => [item.skill_id, item]));
 
 // Ensure the flagship producer skill is default_added for out-of-box creation.
 const producer = byId.get("14811816970252");
-if (producer) {
+if (!packagesOnly && producer) {
     if (check) {
         if (producer.default_added !== true) {
             console.error("内置官方技能 14811816970252 缺少 default_added: true；运行 bun scripts/sync-agent-skill.mjs");
@@ -143,7 +157,7 @@ if (producer) {
     }
 }
 
-for (const meta of BUILTIN_OFFICIAL_SKILLS) {
+for (const meta of packagesOnly ? [] : BUILTIN_OFFICIAL_SKILLS) {
     const source = join(root, "plugins", "beeftv-skills", "skills", meta.skill_id, "SKILL.md");
     const canonicalInstruction = stripFrontmatter(readFileSync(source, "utf8")).trim();
     const existing = byId.get(meta.skill_id);
@@ -187,11 +201,53 @@ for (const meta of BUILTIN_OFFICIAL_SKILLS) {
     }
 }
 
+for (const meta of BUILTIN_CINELOOM_PACKAGES) {
+    const source = join(root, "packages", "cineloom-skills", meta.skill_id);
+    const markdown = readFileSync(join(source, "SKILL.md"), "utf8");
+    const header = markdown.match(/^---\n([\s\S]*?)\n---\n/);
+    const name = header?.[1].match(/^name: (.+)$/m)?.[1];
+    const description = header?.[1].match(/^description: (.+)$/m)?.[1];
+    if (!name || !description) throw new Error(`缺少 name 或 description：${meta.skill_id}`);
+    const existing = byId.get(meta.skill_id);
+    const nextEntry = {
+        skill_id: meta.skill_id,
+        skill_name: name,
+        description,
+        instruction: markdown,
+        files: Object.fromEntries(meta.files.map((file) => [file, readFileSync(join(source, file), "utf8")])),
+        status: 1,
+        markdown_url: "",
+        create_time: existing?.create_time || meta.create_time,
+        update_time: meta.update_time,
+        source: 3,
+        tag: meta.tag,
+        sort_weight: meta.sort_weight,
+        is_private: false,
+        like_count: existing?.like_count ?? 0,
+        owner_uid: "beeftv-official",
+        effective_user: { name: "CineLoom 内置", avatar_url: "", uid: "beeftv-official" },
+        showcase_media: existing?.showcase_media ?? [],
+        added_count: existing?.added_count ?? 0,
+        extra_info: existing?.extra_info ?? "",
+        default_added: true,
+    };
+    if (check) {
+        if (!existing || Object.entries(nextEntry).some(([key, value]) => JSON.stringify(existing[key]) !== JSON.stringify(value))) {
+            console.error(`CineLoom 内置技能与源包不一致：${meta.skill_id}；运行 bun scripts/sync-agent-skill.mjs`);
+            drifted = true;
+        }
+    } else if (existing) {
+        Object.assign(existing, nextEntry);
+    } else {
+        seedSkills.push(nextEntry);
+    }
+}
+
 if (check) {
     if (drifted) process.exit(1);
-    console.log(`全部 ${MANAGED_SKILLS.length} 份官方技能与内置种子副本一致。`);
+    console.log(`全部 ${packagesOnly ? 0 : MANAGED_SKILLS.length} 份官方技能与 ${BUILTIN_CINELOOM_PACKAGES.length} 份 CineLoom 技能源包与内置副本一致。`);
     process.exit(0);
 }
 
 writeFileSync(seedPath, `${JSON.stringify(seedSkills, null, 2)}\n`, "utf8");
-console.log(`已同步 ${MANAGED_SKILLS.length} 份官方技能到 agentguide 与 seed/skills.json。`);
+console.log(`已同步 ${packagesOnly ? 0 : MANAGED_SKILLS.length} 份官方技能及 ${BUILTIN_CINELOOM_PACKAGES.length} 份 CineLoom 技能。`);

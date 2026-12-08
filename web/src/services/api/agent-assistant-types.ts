@@ -347,6 +347,8 @@ export type AssistantSupplementInput = { message: string; attachments?: Assistan
 
 export type AgentChatRequest = {
     permissionMode?: AssistantPermissionMode;
+    /** 一键出片模式：自动确认技能分镜表、提示词与生成步骤，全程直出成片。 */
+    oneClickProduce?: boolean;
     signal?: AbortSignal;
     selectedNodeIds?: string[];
     /** 当前消息里 @ 引用到的资源；后端逐项校验归属，任何一项非法都整轮拒绝。 */

@@ -106,8 +106,10 @@ type Props = {
     onThinkingLevelChange?: (level: AssistantThinkingLevel) => void;
     activeMandate?: AssistantProductionMandate | null;
     mandateBusy?: boolean;
+    oneClickProduce?: boolean;
     onCreateMandate?: (input: CreateAssistantMandateInput) => void;
     onRevokeMandate?: () => void;
+    onSetOneClickProduce?: (enabled: boolean) => void;
     contextUsage?: AssistantContextUsage | null;
     canCompact?: boolean;
     compacting?: boolean;
@@ -146,8 +148,10 @@ export function CanvasAssistantComposer({
     onThinkingLevelChange,
     activeMandate = null,
     mandateBusy = false,
+    oneClickProduce = false,
     onCreateMandate,
     onRevokeMandate,
+    onSetOneClickProduce,
     contextUsage,
     canCompact,
     compacting,
@@ -171,7 +175,10 @@ export function CanvasAssistantComposer({
         { value: "high" as const, label: "深度思考", title: "适合复杂整片策划与排查" },
     ];
     const mandateActive = Boolean(activeMandate && activeMandate.status === "active");
-    const mandateLabel = mandateActive ? "自动执行" : "逐次确认";
+    const oneClickActive = Boolean(oneClickProduce);
+    const autoModeActive = !oneClickActive && mandateActive;
+    const manualModeActive = !oneClickActive && !mandateActive;
+    const mandateLabel = oneClickActive ? "一键出片" : mandateActive ? "自动执行" : "逐次确认";
 
     return (
         <div className="canvas-assistant-composer-wrap">
@@ -375,10 +382,13 @@ export function CanvasAssistantComposer({
                                 <button
                                     type="button"
                                     className="canvas-assistant-autoconfirm-option"
-                                    aria-pressed={!mandateActive}
+                                    aria-pressed={manualModeActive}
                                     disabled={disabled || mandateBusy}
                                     onClick={() => {
                                         if (disabled || mandateBusy) return;
+                                        if (oneClickActive && onSetOneClickProduce) {
+                                            onSetOneClickProduce(false);
+                                        }
                                         if (mandateActive && onRevokeMandate) {
                                             onRevokeMandate();
                                         }
@@ -389,15 +399,18 @@ export function CanvasAssistantComposer({
                                         <span>逐次确认</span>
                                         <span className="canvas-assistant-autoconfirm-option-desc">外部模型生成前先询问</span>
                                     </span>
-                                    {!mandateActive ? <Check size={13} aria-hidden="true" /> : null}
+                                    {manualModeActive ? <Check size={13} aria-hidden="true" /> : null}
                                 </button>
                                 <button
                                     type="button"
                                     className="canvas-assistant-autoconfirm-option"
-                                    aria-pressed={mandateActive}
+                                    aria-pressed={autoModeActive}
                                     disabled={disabled || mandateBusy}
                                     onClick={() => {
                                         if (disabled || mandateBusy) return;
+                                        if (oneClickActive && onSetOneClickProduce) {
+                                            onSetOneClickProduce(false);
+                                        }
                                         if (!mandateActive) {
                                             onCreateMandate(AUTO_EXECUTE_MANDATE_INPUT);
                                         }
@@ -408,20 +421,39 @@ export function CanvasAssistantComposer({
                                         <span>自动执行</span>
                                         <span className="canvas-assistant-autoconfirm-option-desc">当前画布连续生成不打断</span>
                                     </span>
-                                    {mandateActive ? <Check size={13} aria-hidden="true" /> : null}
+                                    {autoModeActive ? <Check size={13} aria-hidden="true" /> : null}
                                 </button>
+                                {onSetOneClickProduce ? (
+                                    <button
+                                        type="button"
+                                        className="canvas-assistant-autoconfirm-option"
+                                        aria-pressed={oneClickActive}
+                                        disabled={disabled || mandateBusy}
+                                        onClick={() => {
+                                            if (disabled || mandateBusy) return;
+                                            onSetOneClickProduce(true);
+                                            setMandateOpen(false);
+                                        }}
+                                    >
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <span>一键出片</span>
+                                            <span className="canvas-assistant-autoconfirm-option-desc">技能表格、提示词与生成全程自动确认</span>
+                                        </span>
+                                        {oneClickActive ? <Check size={13} aria-hidden="true" /> : null}
+                                    </button>
+                                ) : null}
                             </div>
                         }
                     >
-                        <Tooltip styles={PASSIVE_TOOLTIP_STYLES} title={mandateOpen && !disabled ? "" : "切换外部模型执行模式（本机服务默认免确认）"}>
+                        <Tooltip styles={PASSIVE_TOOLTIP_STYLES} title={mandateOpen && !disabled ? "" : "切换执行模式：逐次确认 / 自动执行 / 一键出片"}>
                             <button
                                 type="button"
                                 className="canvas-assistant-autoconfirm-btn"
                                 aria-label="外部模型执行确认模式"
-                                data-active={mandateActive ? "true" : undefined}
+                                data-active={oneClickActive || mandateActive ? "true" : undefined}
                                 disabled={disabled || mandateBusy}
                             >
-                                {mandateActive ? <span className="canvas-assistant-autoconfirm-dot" aria-hidden="true" /> : <Zap size={12} aria-hidden="true" />}
+                                {oneClickActive || mandateActive ? <span className="canvas-assistant-autoconfirm-dot" aria-hidden="true" /> : <Zap size={12} aria-hidden="true" />}
                                 <span>{mandateLabel}</span>
                             </button>
                         </Tooltip>

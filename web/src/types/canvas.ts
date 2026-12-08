@@ -416,6 +416,8 @@ export type CanvasNodeMetadata = {
     audioVoice?: string;
     audioFormat?: string;
     audioSpeed?: string;
+    /** 画布音频节点播放倍速（默认 1，同步作用于单节点试听与连线视频同步预览）。 */
+    playbackRate?: number;
     /** 原版 LibTV 音频节点的音高/音量控制；以字符串保存以兼容工作流字段。 */
     audioPitch?: string;
     audioVolume?: string;

@@ -51,6 +51,7 @@ function isoBmff() {
 
 const videoBytes = isoBmff();
 const instances: FakeFFmpeg[] = [];
+let nextProbeVideoCodec: string | undefined;
 
 class FakeFFmpeg {
     terminated = false;
@@ -63,7 +64,14 @@ class FakeFFmpeg {
     async load() {}
     on() {}
     async writeFile(name: string) { this.written.push(name); }
-    async readFile() { return videoBytes; }
+    async ffprobe() { return -1; }
+    async readFile(name: string) {
+        if (name.includes("probe-")) return JSON.stringify({
+            streams: [{ index: 0, codec_type: "video", codec_name: nextProbeVideoCodec, width: 160, height: 90, duration: "1.2", avg_frame_rate: "25/1" },
+                ...(name.includes("probe-1") ? [{ index: 1, codec_type: "audio" }] : [])],
+        });
+        return videoBytes;
+    }
     async deleteFile() {}
     async exec(args: string[] = []) {
         this.execCount += 1;
@@ -92,9 +100,13 @@ mock.module("@ffmpeg/ffmpeg", () => ({ FFmpeg: FakeFFmpeg }));
 mock.module("@ffmpeg/util", () => ({ fetchFile: async () => new Uint8Array([1]) }));
 mock.module("@ffmpeg/core?url", () => ({ default: "core.js" }));
 mock.module("@ffmpeg/core/wasm?url", () => ({ default: "core.wasm" }));
-mock.module("@/services/file-storage", () => ({ getMediaBlob: async () => new Blob(["fixture"], { type: "video/mp4" }) }));
+mock.module("@/services/file-storage", () => ({
+    getMediaBlob: async (key: string) => key === "video:already-mp4"
+        ? new Blob([videoBytes], { type: "video/mp4" })
+        : new Blob(["fixture"], { type: "video/mp4" }),
+}));
 
-const { mergeVideos, loadFFmpeg, warmFFmpeg } = await import("../src/lib/canvas/canvas-video-merge");
+const { exportVideoMp4, mergeVideos, loadFFmpeg, warmFFmpeg } = await import("../src/lib/canvas/canvas-video-merge");
 const { trimVideoSegment } = await import("../src/lib/canvas/canvas-video-segment");
 const { resetCanvasFFmpegSessionForTests } = await import("../src/lib/canvas/canvas-ffmpeg-session");
 
@@ -112,6 +124,7 @@ async function worker(index: number) {
 
 beforeEach(() => {
     instances.length = 0;
+    nextProbeVideoCodec = undefined;
     resetCanvasFFmpegSessionForTests();
 });
 afterEach(() => {
@@ -180,20 +193,55 @@ test("warmFFmpeg parks an idle worker that merge can steal", async () => {
     expect(await loadFFmpeg()).toBe(instances[0]);
 });
 
-test("mergeVideos regenerates PTS on concat copy and bounds fallback re-encode with -shortest", async () => {
-    const merging = mergeVideos(inputs);
-    const activeWorker = await worker(0);
-    expect(activeWorker.commands[0]).toEqual([
-        "-fflags", "+genpts", "-f", "concat", "-safe", "0", "-i", "s1_concat.txt",
-        "-c", "copy", "-movflags", "+faststart", "s1_merged.mp4",
+test("merge stages linked media and remaps every clip to a duration-matched stereo track", async () => {
+    const merging = mergeVideos([
+        { ...inputs[0], audioTracks: [{ storageKey: "audio:voice", playbackRate: 4 }] },
+        inputs[1],
+        { id: "c", storageKey: "video:c" },
     ]);
-    activeWorker.finish(1);
-    for (let attempt = 0; attempt < 10 && activeWorker.commands.length < 2; attempt += 1) await Promise.resolve();
-    expect(activeWorker.commands[1]).toEqual([
-        "-fflags", "+genpts", "-f", "concat", "-safe", "0", "-i", "s1_concat.txt",
-        "-c:v", "libx264", "-c:a", "aac", "-shortest", "-movflags", "+faststart", "s1_merged.mp4",
-    ]);
-    activeWorker.finish(0);
-    const blob = await merging;
+    const active = await worker(0);
+    expect(active.written).toEqual(["s1_input-0.mp4", "s1_audio-0-0.media", "s1_input-1.mp4", "s1_input-2.mp4"]);
+    const args = active.commands[0];
+    const graph = args[args.indexOf("-filter_complex") + 1];
+    expect(graph).toContain("[1:a:0]asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,atempo=2,atempo=2,apad,atrim=duration=1.200000000[a0]");
+    expect(graph).toContain("[2:1]asetpts=PTS-STARTPTS");
+    expect(graph).toContain("anullsrc=r=48000:cl=stereo,atrim=duration=1.200000000[a2]");
+    expect(graph).toContain("[v0][a0][v1][a1][v2][a2]concat=n=3:v=1:a=1[outv][outa]");
+    active.finish();
+    expect((await merging).type).toBe("video/mp4");
+});
+
+test("single-video export passes through already-MP4 video with no linked audio without loading FFmpeg", async () => {
+    const blob = await exportVideoMp4({ id: "ready", storageKey: "video:already-mp4" });
     expect(blob.type).toBe("video/mp4");
+    expect(blob.size).toBe(videoBytes.byteLength);
+    expect(instances).toHaveLength(0);
+});
+
+test("single-video export transcodes non-MP4 input to H.264/AAC MP4", async () => {
+    const exporting = exportVideoMp4(inputs[0]);
+    const active = await worker(0);
+    expect(active.commands[0]).toContain("[v0]");
+    expect(active.commands[0]).toContain("[a0]");
+    expect(active.commands[0]).toContain("libx264");
+    expect(active.commands[0]).toContain("ultrafast");
+    expect(active.commands[0]).toContain("aac");
+    active.finish();
+    expect((await exporting).type).toBe("video/mp4");
+});
+
+test("single-video export with linked audio stream-copies H.264 video without re-encoding", async () => {
+    nextProbeVideoCodec = "h264";
+    const exporting = exportVideoMp4({
+        id: "with-audio",
+        storageKey: "video:already-mp4",
+        audioTracks: [{ storageKey: "audio:voice", playbackRate: 1.25 }],
+    });
+    const active = await worker(0);
+    expect(active.commands[0]).toContain("-c:v");
+    expect(active.commands[0]).toContain("copy");
+    expect(active.commands[0]).not.toContain("libx264");
+    expect(active.commands[0]).toContain("aac");
+    active.finish();
+    expect((await exporting).type).toBe("video/mp4");
 });

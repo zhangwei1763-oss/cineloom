@@ -580,6 +580,8 @@ export function CanvasProjectStage(props: CanvasProjectStageProps) {
                 extractingAudioNode={Boolean(mediaTools.extractingAudioNodeId)}
                 extractingDialogue={Boolean(mediaTools.extractingDialogueNodeId)}
                 trimmingVideo={inlineTrimRunning}
+                exportingVideo={mediaTools.exportingVideo}
+                onExportMp4={mediaTools.exportVideoNode}
                 onExtractAudioFromVideo={(node) => void extractAudioFromVideo(node)}
                 onExtractAudioNodeFromVideo={readOnly ? undefined : (node) => void mediaTools.extractPureAudioNodeFromVideo(node)}
                 onExtractDialogueFromVideo={readOnly ? undefined : (node) => void mediaTools.extractDialogueNodeFromVideo(node)}
