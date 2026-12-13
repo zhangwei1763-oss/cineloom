@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -141,32 +142,61 @@ func detectIndexTTSServiceDir() string {
 }
 
 func bundledServiceCandidates(name string) []string {
-	exe, err := os.Executable()
-	if err != nil {
-		return nil
+	var out []string
+	seen := make(map[string]struct{})
+	add := func(p string) {
+		clean := filepath.Clean(p)
+		if _, ok := seen[clean]; ok {
+			return
+		}
+		seen[clean] = struct{}{}
+		out = append(out, clean)
 	}
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = resolved
+	walkAncestors := func(start string) {
+		cur := filepath.Clean(start)
+		for i := 0; i < 6 && cur != "" && cur != string(filepath.Separator); i++ {
+			add(filepath.Join(cur, "services", name))
+			parent := filepath.Dir(cur)
+			if parent == cur {
+				break
+			}
+			cur = parent
+		}
 	}
-	dir := filepath.Dir(exe)
-	return []string{
-		filepath.Join(dir, "..", "Resources", "services", name),
-		filepath.Join(dir, "services", name),
+	if exe, err := os.Executable(); err == nil {
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = resolved
+		}
+		dir := filepath.Dir(exe)
+		add(filepath.Join(dir, "..", "Resources", "services", name))
+		add(filepath.Join(dir, "services", name))
+		walkAncestors(dir)
 	}
+	if cwd, err := os.Getwd(); err == nil && strings.TrimSpace(cwd) != "" {
+		walkAncestors(cwd)
+	}
+	return out
 }
 
 func detectVenvPython(serviceDir string) string {
-	if strings.TrimSpace(serviceDir) == "" {
-		return ""
+	if strings.TrimSpace(serviceDir) != "" {
+		for _, rel := range []string{
+			filepath.Join(".venv", "bin", "python"),
+			filepath.Join(".venv", "bin", "python3"),
+			filepath.Join(".venv", "Scripts", "python.exe"),
+			filepath.Join("venv", "bin", "python"),
+			filepath.Join("venv", "bin", "python3"),
+			filepath.Join("venv", "Scripts", "python.exe"),
+		} {
+			candidate := filepath.Join(serviceDir, rel)
+			if isFile(candidate) {
+				return candidate
+			}
+		}
 	}
-	for _, rel := range []string{
-		filepath.Join(".venv", "bin", "python"),
-		filepath.Join(".venv", "bin", "python3"),
-		filepath.Join(".venv", "Scripts", "python.exe"),
-	} {
-		candidate := filepath.Join(serviceDir, rel)
-		if isFile(candidate) {
-			return candidate
+	for _, bin := range []string{"python3", "python"} {
+		if found, err := exec.LookPath(bin); err == nil && strings.TrimSpace(found) != "" {
+			return found
 		}
 	}
 	return ""
