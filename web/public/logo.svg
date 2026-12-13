@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <!-- CineLoom monochrome emblem: interwoven cinema frame ribbons + play aperture -->
+  <!-- Outer rounded cinema viewfinder frame (woven split arcs) -->
+  <path
+    d="M148 76H228C242 76 254 83 262 94L224 132H154C135 132 120 147 120 166V214L76 170V148C76 108 108 76 148 76Z"
+    fill="#FFFFFF"
+  />
+  <path
+    d="M364 76H284C270 76 258 83 250 94L288 132H358C377 132 392 147 392 166V214L436 170V148C436 108 404 76 364 76Z"
+    fill="#FFFFFF"
+  />
+  <path
+    d="M148 436H228C242 436 254 429 262 418L224 380H154C135 380 120 365 120 346V298L76 342V364C76 404 108 436 148 436Z"
+    fill="#FFFFFF"
+  />
+  <path
+    d="M364 436H284C270 436 258 429 250 418L288 380H358C377 380 392 365 392 346V298L436 342V364C436 404 404 436 364 436Z"
+    fill="#FFFFFF"
+  />
+  <!-- Interwoven diamond loom ribbon framing the central aperture -->
+  <path
+    d="M256 96L416 256L256 416L96 256L256 96ZM256 154L154 256L256 358L358 256L256 154Z"
+    fill="#FFFFFF"
+    fill-rule="evenodd"
+    clip-rule="evenodd"
+  />
+  <!-- Central cinema play aperture triangle -->
+  <path
+    d="M229 208C229 199.5 238.4 194.4 245.5 199L308.5 240.5C315 244.8 315 254.2 308.5 258.5L245.5 300C238.4 304.6 229 299.5 229 291V208Z"
+    fill="#FFFFFF"
+  />
+</svg>

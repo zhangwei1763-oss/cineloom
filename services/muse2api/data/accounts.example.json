@@ -1,0 +1,21 @@
+[
+  {
+    "id": "example-1",
+    "label": "Local example account 1",
+    "created_at": 1790140000,
+    "last_used_at": 1790140000,
+    "last_status": "ok",
+    "last_error": null,
+    "enabled": true,
+    "cookies": {
+      "hatch_sess": "REPLACE_LOCALLY_hatch_sess",
+      "hatch_gw": "REPLACE_LOCALLY_hatch_gw",
+      "hatch_vml": "REPLACE_LOCALLY_hatch_vml",
+      "hatch_native_auth_device": "REPLACE_LOCALLY_hatch_native_auth_device"
+    },
+    "expires_at": 1790312800,
+    "plan": "Free plan",
+    "extra_left": "2B tokens left",
+    "weekly_used_pct": 0
+  }
+]
