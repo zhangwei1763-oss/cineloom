@@ -18,10 +18,15 @@ def emit(status, **fields):
 def chrome_path():
     candidates = [
         os.environ.get("MUSE2API_CHROME_PATH"),
+        os.environ.get("MUSE2API_CHROMIUM"),
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
         *[os.path.join(os.environ.get(root, ""), "Google", "Chrome", "Application", "chrome.exe")
           for root in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA") if os.environ.get(root)],
-        *[shutil.which(name) for name in ("google-chrome", "chromium", "chromium-browser")],
+        *[os.path.join(os.environ.get(root, ""), "Microsoft", "Edge", "Application", "msedge.exe")
+          for root in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA") if os.environ.get(root)],
+        *[shutil.which(name) for name in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge")],
     ]
     return next((p for p in candidates if p and os.path.isfile(p)), None)
 
@@ -32,6 +37,59 @@ stopped = threading.Event()
 def wait_for_cancel():
     sys.stdin.buffer.read()
     stopped.set()
+
+
+def extract_hatch_cookies(raw_cookies):
+    found = {}
+    exp = {}
+    for c in raw_cookies or []:
+        domain = (c.get("domain") or "").lstrip(".").lower()
+        name = c.get("name") or ""
+        if (domain == "muse.ai" or domain.endswith(".muse.ai")) and name.startswith("hatch_"):
+            found[name] = c.get("value", "")
+            expires = c.get("expires", 0) or 0
+            if expires > 0:
+                exp[name] = int(expires)
+    return found, exp
+
+
+def cdp_call(ws, req_id, method, params=None):
+    payload = {"id": req_id, "method": method}
+    if params is not None:
+        payload["params"] = params
+    ws.send(json.dumps(payload))
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        msg = json.loads(ws.recv())
+        if msg.get("id") == req_id:
+            if "error" in msg:
+                raise RuntimeError(msg["error"].get("message", "cdp error"))
+            return msg.get("result", {})
+    raise TimeoutError(f"CDP timeout: {method}")
+
+
+def read_cookies_browser(create_connection, port, browser_ws_path):
+    ws = create_connection(f"ws://127.0.0.1:{port}{browser_ws_path}", timeout=4, suppress_origin=True)
+    try:
+        res = cdp_call(ws, 1, "Storage.getCookies")
+        return extract_hatch_cookies(res.get("cookies", []))
+    finally:
+        ws.close()
+
+
+def read_cookies_page(create_connection, opener, port):
+    with opener.open(f"http://127.0.0.1:{port}/json/list", timeout=3) as response:
+        pages = [p for p in json.load(response) if p.get("type") == "page"]
+    page = next((p for p in pages if "muse.ai" in (p.get("url") or "").lower()), None)
+    if not page or not page.get("id"):
+        return {}, {}, bool(pages)
+    ws = create_connection(f"ws://127.0.0.1:{port}/devtools/page/{page['id']}", timeout=4, suppress_origin=True)
+    try:
+        res = cdp_call(ws, 1, "Network.getCookies", {"urls": ["https://muse.ai/", "https://www.muse.ai/"]})
+        found, exp = extract_hatch_cookies(res.get("cookies", []))
+        return found, exp, True
+    finally:
+        ws.close()
 
 
 def run():
@@ -52,57 +110,53 @@ def run():
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             port_file = Path(profile) / "DevToolsActivePort"
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + 25
             while not port_file.is_file():
                 if child.poll() is not None or time.monotonic() >= deadline:
-                    raise RuntimeError()
+                    emit("failed", reason="devtools_unavailable")
+                    return
                 if stopped.wait(0.25):
                     return
-            port = int(port_file.read_text().splitlines()[0])
+            lines = port_file.read_text().splitlines()
+            port = int(lines[0])
+            browser_ws_path = lines[1].strip() if len(lines) > 1 else ""
             emit("waiting_login")
             deadline = time.monotonic() + 300
             seen_page = False
             while time.monotonic() < deadline and child.poll() is None and not stopped.is_set():
-                with opener.open(f"http://127.0.0.1:{port}/json/list", timeout=3) as response:
-                    pages = [p for p in json.load(response) if p.get("type") == "page"]
-                if seen_page and not pages:
-                    break
-                seen_page |= bool(pages)
-                page = next((p for p in pages if p.get("url", "").startswith(
-                    ("https://muse.ai/", "https://www.muse.ai/"))), None)
-                if page and page.get("id", "").isalnum():
-                    ws = create_connection(f"ws://127.0.0.1:{port}/devtools/page/{page['id']}",
-                                           timeout=3, suppress_origin=True)
-                    try:
-                        def read_hatch_cookies(req_id):
-                            ws.send(json.dumps({"id": req_id, "method": "Network.getCookies",
-                                                "params": {"urls": ["https://muse.ai/", "https://www.muse.ai/"]}}))
-                            while True:
-                                msg = json.loads(ws.recv())
-                                if msg.get("id") == req_id:
-                                    break
-                            found = {c["name"]: c["value"] for c in msg.get("result", {}).get("cookies", [])
-                                     if c["domain"].lstrip(".") in ("muse.ai", "www.muse.ai")
-                                     and c["name"].startswith("hatch_")}
-                            exp = {c["name"]: int(c["expires"])
-                                   for c in msg.get("result", {}).get("cookies", [])
-                                   if c["name"] in found and c.get("expires", 0) > 0}
-                            return found, exp
+                try:
+                    with opener.open(f"http://127.0.0.1:{port}/json/list", timeout=3) as response:
+                        pages = [p for p in json.load(response) if p.get("type") == "page"]
+                    if seen_page and not pages:
+                        break
+                    seen_page |= bool(pages)
 
-                        cookies, expires = read_hatch_cookies(1)
-                        if cookies.get("hatch_sess"):
-                            # Wait briefly so companion cookies (e.g. hatch_vml / hatch_native_auth_device) settle.
-                            if not stopped.wait(2.5):
-                                try:
-                                    settled_cookies, settled_expires = read_hatch_cookies(2)
-                                    if settled_cookies.get("hatch_sess"):
-                                        cookies, expires = settled_cookies, settled_expires
-                                except Exception:
-                                    pass
-                            emit("uploading", cookies=cookies, expires=expires)
-                            return
-                    finally:
-                        ws.close()
+                    cookies, expires = {}, {}
+                    if browser_ws_path:
+                        try:
+                            cookies, expires = read_cookies_browser(create_connection, port, browser_ws_path)
+                        except Exception:
+                            cookies, expires, _ = read_cookies_page(create_connection, opener, port)
+                    else:
+                        cookies, expires, _ = read_cookies_page(create_connection, opener, port)
+
+                    if cookies.get("hatch_sess"):
+                        # Wait briefly so companion cookies (e.g. hatch_vml / hatch_native_auth_device) settle.
+                        if not stopped.wait(2.5):
+                            try:
+                                if browser_ws_path:
+                                    settled_cookies, settled_expires = read_cookies_browser(create_connection, port, browser_ws_path)
+                                else:
+                                    settled_cookies, settled_expires, _ = read_cookies_page(create_connection, opener, port)
+                                if settled_cookies.get("hatch_sess"):
+                                    cookies, expires = settled_cookies, settled_expires
+                            except Exception:
+                                pass
+                        emit("uploading", cookies=cookies, expires=expires)
+                        return
+                except Exception:
+                    # Transient CDP / WebSocket disconnects during OAuth redirects must not abort login.
+                    pass
                 stopped.wait(1)
             emit("failed", reason="window_closed_or_expired")
         finally:
@@ -122,5 +176,5 @@ except KeyboardInterrupt:
     pass
 except ImportError:
     emit("failed", reason="dependency_missing")
-except Exception:
-    emit("failed")
+except Exception as exc:
+    emit("failed", reason="error", detail=str(exc))

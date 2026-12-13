@@ -107,6 +107,7 @@ func (m *Manager) runMuseLogin(ctx context.Context, job *museLogin, cfg ServiceC
 		var event struct {
 			Status  string
 			Reason  string
+			Detail  string
 			Cookies map[string]string
 			Expires map[string]int64
 		}
@@ -127,11 +128,17 @@ func (m *Manager) runMuseLogin(ctx context.Context, job *museLogin, cfg ServiceC
 		case "failed":
 			switch event.Reason {
 			case "chrome_missing":
-				final.Message = "未找到 Chrome 或 Chromium"
+				final.Message = "未找到 Chrome、Edge 或 Chromium 浏览器"
 			case "dependency_missing":
-				final.Message = "Muse2API 的 Python 环境缺少 websocket-client"
+				final.Message = "Muse2API 的 Python 环境缺少 websocket-client（请执行 pip install -r services/muse2api/requirements.txt）"
+			case "devtools_unavailable":
+				final.Message = "浏览器调试端口启动超时，请关闭占用后重试"
 			case "window_closed_or_expired":
 				final.Message = "登录窗口已关闭或等待超时"
+			default:
+				if d := strings.TrimSpace(event.Detail); d != "" {
+					final.Message = "Muse 登录失败：" + d
+				}
 			}
 		}
 	}
