@@ -1,4 +1,5 @@
-import { ArrowRight, Plus } from "lucide-react";
+import { useRef } from "react";
+import { ArrowRight, BookOpen, Plus, X } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { isEmbeddedRuntime } from "@/lib/embedded-runtime";
 import type { CanvasLibrarySummary } from "@/services/api/workspace-data";
@@ -12,17 +13,35 @@ function formatDate(value: string) {
 
 export function HomeDashboard({ projects, loading }: { projects: CanvasLibrarySummary[]; loading: boolean }) {
     const navigate = useNavigate();
+    const guide = useRef<HTMLDialogElement>(null);
+    const guideUrl = "./使用说明.html";
     return (
         <main className="beeftv-home" aria-label="CineLoom 首页">
             <section className="beeftv-home-hero" aria-label="新建画布">
                 <span className="beeftv-home-dot-base" aria-hidden />
                 <span className="beeftv-home-dot-flow" aria-hidden />
                 <span className="beeftv-home-dot-flow beeftv-home-dot-flow-delay" aria-hidden />
+                <a className="cineloom-guide-link" href={guideUrl} onClick={(event) => {
+                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !guide.current?.showModal) return;
+                    event.preventDefault();
+                    guide.current.showModal();
+                }}>
+                    <BookOpen size={16} /> 使用说明
+                </a>
                 <button type="button" className="beeftv-home-create" onClick={() => navigate("/canvas?mode=new")}>
                     <span className="beeftv-home-create-icon"><Plus /></span>
                     <span className="beeftv-home-create-title">新建画布创作</span>
                 </button>
             </section>
+
+            <dialog ref={guide} className="cineloom-guide" aria-label="CineLoom 使用说明">
+                <header>
+                    <strong>使用说明</strong>
+                    <a href={guideUrl} download="使用说明.html">下载离线版</a>
+                    <button type="button" aria-label="关闭使用说明" onClick={() => guide.current?.close()}><X size={18} /></button>
+                </header>
+                <iframe loading="lazy" title="CineLoom 图文使用说明" src={guideUrl} />
+            </dialog>
 
             <nav className="beeftv-capabilities" aria-label="创作能力">
                 {beefTVCapabilityItems.filter((item) => item.id !== "agent" || !isEmbeddedRuntime()).map(({ id, label, detail, to, icon: Icon, disabled }) => (

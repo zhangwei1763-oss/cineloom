@@ -63,3 +63,22 @@ body:has(.ant-modal-wrap:not([style*="display: none"])) .beeftv-home-dot-flow { 
 @media (max-width: 1100px) { .beeftv-recent-grid{grid-template-columns:repeat(2,minmax(0,1fr))} }
 @media (max-width: 900px) { .beeftv-home{padding:20px}.beeftv-home-hero{min-height:230px}.beeftv-capabilities{grid-template-columns:repeat(3,minmax(0,1fr));margin-block:34px 44px}.beeftv-home-create-icon{width:130px;height:78px}.beeftv-home-create-title{font-size:22px}.beeftv-recent-grid{grid-template-columns:1fr} }
 @media (prefers-reduced-motion:reduce){.beeftv-home *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.beeftv-home-dot-flow{opacity:.24;transform:none}.beeftv-home :is(a,button):hover{transform:none!important}}
+
+.cineloom-guide-link {
+    position: absolute; top: 12px; right: 14px; z-index: 2; display: inline-flex;
+    align-items: center; gap: 6px; padding: 5px 10px; font-size: 13px; color: var(--user-ink);
+    border: 1px solid var(--user-border); border-radius: 8px; background: var(--user-surface); text-decoration: none;
+}
+.cineloom-guide-link:hover { border-color: var(--user-border-strong); }
+.cineloom-guide {
+    margin: auto; width: min(1220px, 96vw); height: 92vh; padding: 0; border: 0;
+    background: var(--user-surface); color: var(--user-ink); border-radius: 14px; overflow: hidden;
+}
+.cineloom-guide::backdrop { background: rgb(0 0 0 / 48%); }
+.cineloom-guide > header { display: flex; align-items: center; height: 48px; padding: 0 16px; gap: 16px; border-bottom: 1px solid var(--user-border); }
+.cineloom-guide > header a { margin-left: auto; font-size: 13px; color: inherit; }
+.cineloom-guide > header button { display: grid; place-items: center; width: 32px; height: 32px; cursor: pointer; background: none; color: inherit; border: 0; }
+.cineloom-guide > iframe { display: block; width: 100%; height: calc(100% - 48px); border: 0; }
+@media (max-width: 480px) {
+    .beeftv-home .beeftv-home-hero { padding-top: 44px; min-height: 184px; }
+}

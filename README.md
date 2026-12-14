@@ -1,6 +1,8 @@
 # CineLoom（影织工坊）
 
-[简体中文](README.md) | [English](README.en.md)
+[简体中文](README.md) | [English](README.en.md) | [使用说明（离线图文教程）](web/public/使用说明.html)
+
+在 GitHub 打开使用说明后，点击 **Download raw file**，双击下载的 HTML 即可离线阅读。也可以在软件首页点击「使用说明」。
 
 **把想法、素材、分镜与成片织进同一张画布。**
 
