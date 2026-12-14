@@ -116,6 +116,29 @@ function TimelinePreviewMedia({ clip, nodes, videoRef, opacity, mediaOpacity, ou
     );
 }
 
+function TimelinePreviewVideoPreloader({ clip, nodes }: { clip: TimelineClip; nodes: CanvasNodeData[] }) {
+    const { storageKey, fallback } = getTimelinePreviewMediaSource(clip, nodes);
+    const hasSource = Boolean(storageKey || fallback);
+    const key = JSON.stringify([storageKey, fallback]);
+    const [resolved, setResolved] = useState<{ key: string; url: string }>();
+
+    useEffect(() => {
+        if (!hasSource) return;
+        const controller = new AbortController();
+        let release: (() => void) | undefined;
+        void acquireCanvasVideoSource(storageKey, fallback, controller.signal).then((source) => {
+            if (controller.signal.aborted) { source.release(); return; }
+            release = source.release;
+            setResolved({ key, url: source.url });
+        }).catch(() => undefined);
+        return () => { controller.abort(); release?.(); };
+    }, [fallback, hasSource, key, storageKey]);
+
+    const url = resolved?.key === key ? resolved.url : "";
+    if (!url) return null;
+    return <video key={key} src={url} muted playsInline preload="auto" aria-hidden="true" style={{ display: "none" }} />;
+}
+
 /**
  * 时间线弹窗的所见即所得预览：显示播放头所在视频或图片片段，并叠加当前字幕。
  * 同一时钟同步视频、静帧与独立音轨；右侧就近提供画幅/帧率/字幕烧录输出规格。
@@ -173,6 +196,17 @@ export function CanvasTimelinePreview({
         return Math.max(0, Math.min(1, opacity));
     }, [activeVisualClip, clips, effectiveOutput.fps, playheadMs, tracks]);
     const visibleTracks = useMemo(() => new Map(tracks.map(track => [track.id, track.visible !== false])), [tracks]);
+    const upcomingVideoClip = useMemo(() => {
+        const afterMs = activeVisualClip ? activeVisualClip.startMs + activeVisualClip.durationMs : playheadMs;
+        let nextClip: TimelineClip | null = null;
+        for (const clip of clips) {
+            if (clip.kind !== "video" || visibleTracks.get(clip.trackId) === false) continue;
+            if (clip.id === activeVisualClip?.id || clip.id === outgoingClip?.id) continue;
+            if (clip.startMs < afterMs - 1) continue;
+            if (!nextClip || clip.startMs < nextClip.startMs) nextClip = clip;
+        }
+        return nextClip;
+    }, [activeVisualClip, clips, outgoingClip?.id, playheadMs, visibleTracks]);
     const activeSubtitleClip = useMemo(
         () => clips.find((clip) => clip.kind === "subtitle" && visibleTracks.get(clip.trackId) !== false && playheadMs >= clip.startMs && playheadMs < clip.startMs + clip.durationMs && Boolean(clip.text?.trim())) || null,
         [clips, playheadMs, visibleTracks],
@@ -282,6 +316,7 @@ export function CanvasTimelinePreview({
                         {getTimelinePreviewPlaceholder({ hasClip: false, hasSource: false, hasVideoUrl: false, failed: false })}
                     </div>
                 )}
+                {upcomingVideoClip ? <TimelinePreviewVideoPreloader clip={upcomingVideoClip} nodes={nodes} /> : null}
                 <button
                     type="button"
                     className="absolute inset-0 z-10 grid place-items-center"

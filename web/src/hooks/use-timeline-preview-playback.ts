@@ -60,6 +60,8 @@ class TimelinePreviewPlayback {
     private lastReceivedPlayheadMs: number | null = null;
     private lastSeekSeq: number | undefined = undefined;
     private pendingElements = new WeakSet<HTMLMediaElement>();
+    private lastSeekAt = new WeakMap<HTMLMediaElement, number>();
+    private reconciledDeps: { clips: TimelineClip[]; tracks: TimelineTrack[]; nodes: CanvasNodeData[] } | null = null;
     // 素材加载失败只降级该片段：失败片段退出就绪门槛，避免时钟永久卡在缓冲，
     // 同时不再像以前那样暂停全部媒体（用户看到的是「整条时间线一个素材都不能播放」）。
     private failedVideoClips = new Set<string>();
@@ -74,6 +76,10 @@ class TimelinePreviewPlayback {
     update(options: TimelinePreviewPlaybackOptions) {
         const videoChanged = this.options.activeVideoClipId !== options.activeVideoClipId ||
             Boolean(options.outgoingVideoClipId && this.options.outgoingVideoClipId !== options.outgoingVideoClipId);
+        const mediaChanged = !this.reconciledDeps ||
+            this.reconciledDeps.clips !== options.clips ||
+            this.reconciledDeps.tracks !== options.tracks ||
+            this.reconciledDeps.nodes !== options.nodes;
         this.options = options;
         const requested = clamp(options.playheadMs, 0, this.duration());
         const explicitSeek = options.seekSeq !== undefined && options.seekSeq !== this.lastSeekSeq;
@@ -93,8 +99,12 @@ class TimelinePreviewPlayback {
             this.position = requested;
             this.lastTick = null;
         }
-        this.reconcileAudio();
-        if (options.playing !== this.requestedPlaying) {
+        if (mediaChanged) {
+            this.reconciledDeps = { clips: options.clips, tracks: options.tracks, nodes: options.nodes };
+            this.reconcileAudio();
+        }
+        const playingChanged = options.playing !== this.requestedPlaying;
+        if (playingChanged) {
             this.requestedPlaying = options.playing;
             if (options.playing) {
                 if (this.position >= this.duration()) { this.position = 0; externalSeek = true; this.publish(); }
@@ -105,6 +115,10 @@ class TimelinePreviewPlayback {
                 this.reportedClips.clear();
                 if (this.running && this.frame === null) this.frame = requestAnimationFrame(this.tick);
             } else this.pause();
+        }
+        // 播放期间忽略父组件因 publish() 回流触发的冗余同步，避免每帧重复扫全轨。
+        if (this.running && !playingChanged && !externalSeek && !videoChanged && !mediaChanged) {
+            return;
         }
         this.sync(externalSeek, videoChanged);
     }
@@ -126,6 +140,18 @@ class TimelinePreviewPlayback {
             return;
         }
         let next = this.lastTick === null ? this.position : Math.min(this.duration(), this.position + Math.max(0, now - this.lastTick));
+        // 单路视频流畅播放时以解码器真实时钟为基准，避免 JS 时钟漂移反过来强行 seek 视频关键帧。
+        const activeVideos = this.previewVideos();
+        if (activeVideos.length === 1) {
+            const { clip, element } = activeVideos[0];
+            if (element && !element.paused && !element.ended && !element.seeking && element.readyState >= 2) {
+                const speed = typeof clip.speed === "number" && Number.isFinite(clip.speed) && clip.speed >= 0.25 && clip.speed <= 4 ? clip.speed : 1;
+                const mediaPos = clip.startMs + Math.max(0, element.currentTime * 1000 - (clip.sourceStartMs || 0)) / speed;
+                if (Number.isFinite(mediaPos) && mediaPos >= this.position && mediaPos <= clip.startMs + clip.durationMs && Math.abs(mediaPos - next) <= 350) {
+                    next = Math.min(this.duration(), mediaPos);
+                }
+            }
+        }
         const boundary = this.options.clips.filter(clip => clip.kind === "audio" || clip.kind === "video" || clip.kind === "image").flatMap(clip => [clip.startMs, clip.startMs + clip.durationMs]).filter(time => time > this.position && time <= next).sort((a, b) => a - b)[0];
         if (boundary !== undefined) next = boundary;
         this.position = next;
@@ -135,7 +161,8 @@ class TimelinePreviewPlayback {
         if (this.position >= this.duration()) { this.publish(); this.pause(); this.options.onRequestPause(); return; }
         // Publish a boundary once so the parent mounts the next video. While it
         // buffers, subsequent ticks hold this exact position and publish nothing.
-        if (boundary !== undefined || now - this.lastPublishAt >= 33) { this.lastPublishAt = now; this.publish(); }
+        // 降低播放期间顶层 React playheadMs 推送频率（~15fps），避免整棵时间线弹窗高频重渲染卡住主线程。
+        if (boundary !== undefined || now - this.lastPublishAt >= 66) { this.lastPublishAt = now; this.publish(); }
         this.frame = requestAnimationFrame(this.tick);
     };
 
@@ -274,7 +301,17 @@ class TimelinePreviewPlayback {
             const sourceMs = (clip.sourceStartMs || 0) + clamp(this.position - clip.startMs, 0, durationMs) * speed;
             const maxTime = Number.isFinite(element.duration) ? Math.max(0, element.duration - 0.001) : sourceMs / 1000;
             const target = Math.min(sourceMs / 1000, maxTime);
-            if (forceSeek || Math.abs(element.currentTime - target) > 0.12) element.currentTime = target;
+            const driftThreshold = clip.kind === "video" ? 0.35 : 0.18;
+            const cooldownMs = clip.kind === "video" ? 450 : 350;
+            const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+            const lastSeek = this.lastSeekAt.get(element) ?? 0;
+            if (forceSeek) {
+                element.currentTime = target;
+                this.lastSeekAt.set(element, nowMs);
+            } else if (!element.seeking && nowMs - lastSeek >= cooldownMs && Math.abs(element.currentTime - target) > driftThreshold) {
+                element.currentTime = target;
+                this.lastSeekAt.set(element, nowMs);
+            }
         }
         if (!shouldPlay) { element.pause(); return; }
         if (!element.src || element.readyState < 2 || !element.paused || this.pendingElements.has(element)) return;
