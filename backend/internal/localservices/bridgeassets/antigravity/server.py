@@ -25,6 +25,7 @@ STATE = Path.home() / "Library/Application Support/CineLoom-Antigravity-Bridge"
 AGY = os.environ.get("CINELOOM_AGY_BIN") or str(Path.home() / ".local/bin/agy")
 MAX_BODY = 8 * 1024**2
 MAX_TRANSCRIPT = 420_000
+SAFE_ACP_TRANSCRIPT = 145_000
 SSE_KEEPALIVE = 10
 CATALOG_LINE = re.compile(r"((?:gemini|claude)-[a-z0-9][a-z0-9.-]{1,100})[\t ]+([^\r\n]{1,160})\Z")
 FUNCTION_NAME = re.compile(r"[a-zA-Z0-9_-]{1,64}\Z")
@@ -183,6 +184,142 @@ def invalid_request(message):
     return BridgeError(400, "invalid_request", message)
 
 
+def safe_transcript_budget():
+    raw = os.environ.get("CINELOOM_AGY_MAX_TRANSCRIPT_CHARS", "").strip()
+    if raw:
+        try:
+            val = int(raw)
+            if 20_000 <= val <= MAX_TRANSCRIPT:
+                return val
+        except ValueError:
+            pass
+    return SAFE_ACP_TRANSCRIPT
+
+
+def _content_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(x.get("text", "") for x in content if isinstance(x, dict) and isinstance(x.get("text"), str))
+    return ""
+
+
+def _fold_text(text, keep_head, label):
+    if len(text) <= keep_head + 80:
+        return text
+    return f"{text[:keep_head]}\n...[{label}，原长 {len(text)} 字符；最新状态请以最近轮次结果为准]"
+
+
+def _fold_message_content(msg, keep_head, label):
+    content = msg.get("content")
+    if isinstance(content, str):
+        folded = _fold_text(content, keep_head, label)
+        return {**msg, "content": folded} if folded != content else msg
+    if isinstance(content, list):
+        joined = _content_text(content)
+        folded = _fold_text(joined, keep_head, label)
+        return {**msg, "content": folded} if folded != joined else msg
+    return msg
+
+
+def _fold_tool_calls(msg, keep_head=240):
+    calls = msg.get("tool_calls")
+    if not isinstance(calls, list) or not calls:
+        return msg
+    changed = False
+    out = []
+    for call in calls:
+        if not isinstance(call, dict):
+            out.append(call)
+            continue
+        fn = call.get("function")
+        if isinstance(fn, dict) and isinstance(fn.get("arguments"), str) and len(fn["arguments"]) > 1200:
+            changed = True
+            out.append({**call, "function": {**fn, "arguments": _fold_text(fn["arguments"], keep_head, "早期工具参数已折叠")}})
+        else:
+            out.append(call)
+    return {**msg, "tool_calls": out} if changed else msg
+
+
+def compact_messages_for_budget(messages, tools, choice, budget=None):
+    """Keep transcript below agy acp's single-prompt tail truncation ceiling.
+
+    Always preserves system instructions, tool definitions, the initial user
+    intent, and the most recent turns/tool results verbatim at the tail.
+    """
+    limit = budget if budget is not None else safe_transcript_budget()
+    encode = lambda msgs: json.dumps({"messages": msgs, "tools": tools, "tool_choice": choice}, ensure_ascii=False)
+    encoded = encode(messages)
+    if len(encoded) <= limit:
+        return encoded
+
+    compacted = [dict(m) for m in messages]
+    non_system = [i for i, m in enumerate(compacted) if m.get("role") != "system"]
+    tail_protect = set(non_system[-6:]) if len(non_system) > 6 else set(non_system)
+    first_user = next((i for i in non_system if compacted[i].get("role") == "user"), None)
+
+    # Stage 1: fold verbose historical tool outputs and oversized historical tool_calls arguments.
+    for i in non_system:
+        if i in tail_protect:
+            continue
+        role = compacted[i].get("role")
+        if role == "tool":
+            compacted[i] = _fold_message_content(compacted[i], 240, "早期工具输出已折叠")
+        elif role == "assistant":
+            compacted[i] = _fold_tool_calls(compacted[i], 200)
+    encoded = encode(compacted)
+    if len(encoded) <= limit:
+        return encoded
+
+    # Stage 2: fold verbose middle assistant/user text while keeping first_user and tail intact.
+    for i in non_system:
+        if i in tail_protect:
+            continue
+        if i == first_user:
+            compacted[i] = _fold_message_content(compacted[i], 2000, "首轮长输入已节选")
+        else:
+            compacted[i] = _fold_message_content(compacted[i], 280, "早期对话已折叠")
+    encoded = encode(compacted)
+    if len(encoded) <= limit:
+        return encoded
+
+    # Stage 3: drop oldest middle non-system messages while retaining system + first_user + last 4 turns.
+    keep_tail = set(non_system[-4:]) if len(non_system) > 4 else set(non_system)
+    droppable = [i for i in non_system if i not in keep_tail and i != first_user]
+    if droppable:
+        dropped = 0
+        dropped_set = set()
+        for idx in droppable:
+            dropped_set.add(idx)
+            dropped += 1
+            candidate = []
+            inserted_marker = False
+            for j, msg in enumerate(compacted):
+                if j in dropped_set:
+                    if not inserted_marker:
+                        candidate.append({"role": "assistant", "content": f"[为避免超出本机桥上下文上限，已省略更早 {dropped} 条历史记录；请依据下方最新画布与工具结果继续执行。]"})
+                        inserted_marker = True
+                    continue
+                candidate.append(msg)
+            encoded = encode(candidate)
+            if len(encoded) <= limit:
+                return encoded
+        compacted = candidate
+
+    # Stage 4: if a single recent tool result is still huge, trim its middle while keeping head + tail.
+    for i in range(len(compacted) - 1, -1, -1):
+        if compacted[i].get("role") != "tool":
+            continue
+        text = _content_text(compacted[i].get("content"))
+        if len(text) > 12_000:
+            head, tail = text[:5000], text[-3000:]
+            compacted[i] = {**compacted[i], "content": f"{head}\n...[单条工具输出过长，已节选首尾，原长 {len(text)} 字符]...\n{tail}"}
+            encoded = encode(compacted)
+            if len(encoded) <= limit:
+                return encoded
+    return encoded
+
+
 def normalized_input(d):
     messages = d.get("messages")
     if not isinstance(messages, list) or not messages or len(messages) > 1500:
@@ -222,7 +359,7 @@ def normalized_input(d):
         tools, names = [], set()
     elif choice not in ("auto", "required") or (choice == "required" and not names):
         raise invalid_request("无效的工具选择。")
-    encoded = json.dumps({"messages": messages, "tools": tools, "tool_choice": choice}, ensure_ascii=False)
+    encoded = compact_messages_for_budget(messages, tools, choice)
     if len(encoded) > MAX_TRANSCRIPT:
         raise BridgeError(413, "context_too_large", "当前对话超出本机 Antigravity 桥的输入上限。")
     return encoded, names, choice
@@ -521,7 +658,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.error(BridgeError(401, "unauthorized", "本机桥需要鉴权。"))
         if self.path == "/health":
-            return self.json_reply(200, {"ok": True, "service": "cineloom-antigravity-bridge", "imageReview": True, "originalVideoReview": True, "agentImages": True, "agentImageHistory": True, "bridgeVersion": 8, "defaultStreamProgress": True, "persistentACP": persistent_enabled()})
+            return self.json_reply(200, {"ok": True, "service": "cineloom-antigravity-bridge", "imageReview": True, "originalVideoReview": True, "agentImages": True, "agentImageHistory": True, "bridgeVersion": 9, "defaultStreamProgress": True, "persistentACP": persistent_enabled(), "transcriptCompaction": True})
         if self.path != "/v1/models":
             return self.error(BridgeError(404, "not_found", "找不到接口。"))
         try:
