@@ -45,6 +45,9 @@ func codexVideoReview(ctx context.Context, p assistant.Provider, f *os.File, siz
 	if strings.TrimRight(p.BaseURL, "/") != codexBridge.baseURL() {
 		return fail("Codex 桥地址无效")
 	}
+	if size > 64<<20 {
+		return empty, operations.PreconditionFailed("media_original_too_large", "Codex 原片审查暂支持 64 MiB 以内的 MP4；没有自动缩放或抽帧", nil)
+	}
 	scope, report := operations.VideoReviewProgress(ctx)
 	report("preparing")
 	defer report("")

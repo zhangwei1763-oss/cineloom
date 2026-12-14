@@ -17,7 +17,7 @@ type OriginalVideoReviewer interface {
 	PrepareOriginalVideoReview() (func(context.Context, *os.File, int64, string) (MediaReviewObservation, error), error)
 }
 
-const maxOriginalReviewBytes int64 = 64 << 20
+const maxOriginalReviewBytes int64 = 256 << 20
 
 type originalVideoReviewArgs struct {
 	CanvasID        string `json:"canvasId"`
@@ -76,7 +76,7 @@ func runOriginalVideoReview(ctx *Context, raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	target := mediaArgs{CanvasID: args.CanvasID, NodeID: args.NodeID, AssetID: args.AssetID, ResourceID: args.ResourceID, ExpectedVersion: args.ExpectedVersion}
-	return withMediaBudget(ctx, target, false, 250*time.Second, func(callCtx context.Context, media preparedMedia) (any, error) {
+	return withMediaBudget(ctx, target, false, 300*time.Second, func(callCtx context.Context, media preparedMedia) (any, error) {
 		if media.image || !media.facts.HasVideo || media.facts.DurationMs <= 0 {
 			return nil, Unsupported("media_original_requires_mp4", "原片审查需要带视频轨的 MP4")
 		}
@@ -90,7 +90,7 @@ func runOriginalVideoReview(ctx *Context, raw json.RawMessage) (any, error) {
 			return nil, PreconditionFailed("media_read_failed", "原视频暂时无法读取", nil)
 		}
 		if info.Size() > maxOriginalReviewBytes {
-			return nil, PreconditionFailed("media_original_too_large", "原片审查暂支持 64 MiB 以内的 MP4；没有自动缩放或抽帧", nil)
+			return nil, PreconditionFailed("media_original_too_large", "原片审查暂支持 256 MiB 以内的 MP4", nil)
 		}
 		var header [12]byte
 		if n, _ := input.ReadAt(header[:], 0); n != len(header) || string(header[4:8]) != "ftyp" || string(header[8:12]) == "qt  " {
