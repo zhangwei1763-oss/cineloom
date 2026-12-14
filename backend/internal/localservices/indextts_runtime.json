@@ -1,0 +1,22 @@
+{
+  "darwin/arm64": {
+    "url": "https://files.pythonhosted.org/packages/3a/74/64ea01a48383748f0e1087e617fab0d88176f506fc47e3a18fb936a22a3d/uv-0.11.2-py3-none-macosx_11_0_arm64.whl",
+    "sha256": "89972042233c90adf8b8150ec164444a4df41938739e5736773ac00870840887",
+    "size": 21425465
+  },
+  "linux/amd64": {
+    "url": "https://files.pythonhosted.org/packages/9f/6e/f49ca8ad037919e5d44a2070af3d369792be3419c594cfb92f4404ab7832/uv-0.11.2-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+    "sha256": "be4bb136bbc8840ede58663e8ba5a9bbf3b5376f7f933f915df28d4078bb9095",
+    "size": 24586892
+  },
+  "windows/amd64": {
+    "url": "https://files.pythonhosted.org/packages/f6/a3/c88fa454a7c07785ce63e96b6c1c7b24b5abcb3a6afbc6ad8b29b9bc1a1d/uv-0.11.2-py3-none-win_amd64.whl",
+    "sha256": "d4dbcecf6daca8605f46fba232f49e9b49d06ebe3b9cba5e59e608c5be03890e",
+    "size": 24989876
+  },
+  "engine": {
+    "url": "https://codeload.github.com/index-tts/index-tts/zip/d9e41aac89fd00b3d71497fddb287b7f24613712",
+    "sha256": "86c3bb36566d706017bf99c6f19d45a4092b21ebff9fcac51fe198a42fedd0a4",
+    "size": 36000264
+  }
+}

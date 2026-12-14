@@ -19,6 +19,11 @@ func TestManagerAdoptsVerifiedExternalIndexTTSWithoutOwningIt(t *testing.T) {
 		t.Fatalf("resolve key: %v", err)
 	}
 
+	// Legacy workers return all voice IDs; a large library exceeds 16 KiB.
+	voices := make([]string, 1218)
+	for i := range voices {
+		voices[i] = "qwen_voice_sample_" + strconv.Itoa(i)
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+key {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -29,6 +34,7 @@ func TestManagerAdoptsVerifiedExternalIndexTTSWithoutOwningIt(t *testing.T) {
 				"ok":            true,
 				"voices_dir":    voicesDir,
 				"weights_ready": true,
+				"voices":        voices,
 				"loaded":        false,
 				"loading":       false,
 				"device":        "mps",

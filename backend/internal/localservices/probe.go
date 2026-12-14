@@ -219,7 +219,8 @@ func (m *Manager) probeIndexTTSHealth(ctx context.Context, port int, key string)
 	if resp.StatusCode != http.StatusOK {
 		return payload, false
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16*1024)).Decode(&payload); err != nil {
+	// Older IndexTTS2 workers include all voice IDs in /health. A large library can exceed 16 KiB.
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload); err != nil {
 		return payload, false
 	}
 	return payload, true

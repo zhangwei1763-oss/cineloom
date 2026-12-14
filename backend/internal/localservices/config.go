@@ -79,9 +79,21 @@ func defaultConfig(dataDir string) Config {
 	}
 
 	ttsDir := detectIndexTTSServiceDir()
-	ttsPy := detectVenvPython(ttsDir)
+	ttsPy := ""
 	ttsModelDir := ""
-	if ttsDir != "" {
+	if ttsDir == "" && dataDir != "" {
+		_, _, _, managedEngine, managedPy, managedCheckpoints := managedIndexTTSPaths(dataDir)
+		if isDir(filepath.Join(managedEngine, "indextts")) {
+			ttsDir = managedEngine
+			if isFile(managedPy) {
+				ttsPy = managedPy
+			} else {
+				ttsPy = detectVenvPython(ttsDir)
+			}
+			ttsModelDir = managedCheckpoints
+		}
+	} else if ttsDir != "" {
+		ttsPy = detectVenvPython(ttsDir)
 		ttsModelDir = filepath.Join(ttsDir, "checkpoints")
 	}
 

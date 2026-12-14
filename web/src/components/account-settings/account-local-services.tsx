@@ -1,15 +1,20 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, Switch } from "antd";
-import { ExternalLink, FileAudio, FileText, Play, RefreshCw, RotateCw, Square } from "lucide-react";
-import { useState } from "react";
+import { App, Button, Input, Progress, Switch } from "antd";
+import { Download, ExternalLink, FileAudio, FileText, Play, RefreshCw, RotateCw, Square } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { MuseAccountModal } from "@/components/local-muse/muse-account-modal";
 import { LocalVoiceLibraryModal } from "@/components/local-tts/local-voice-library-modal";
 import {
+    cancelIndexTTSInstall,
+    getIndexTTSInstallStatus,
     getLocalServiceLogs,
     getLocalServicesStatus,
+    INDEX_TTS_INSTALL_QUERY_KEY,
+    isIndexTTSInstallActive,
     LOCAL_SERVICES_STATUS_QUERY_KEY,
     restartLocalService,
+    startIndexTTSInstall,
     startLocalService,
     stopLocalService,
     updateLocalServicesConfig,
@@ -53,6 +58,61 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
         enabled,
         staleTime: 5_000,
     });
+
+    const installQuery = useQuery({
+        queryKey: INDEX_TTS_INSTALL_QUERY_KEY,
+        queryFn: ({ signal }) => getIndexTTSInstallStatus(signal),
+        enabled,
+        refetchInterval: (query) => (isIndexTTSInstallActive(query.state.data) ? 1_500 : false),
+    });
+
+    const installStatus = installQuery.data;
+    const isInstallingIndexTTS = isIndexTTSInstallActive(installStatus);
+    const prevInstallStatusRef = useRef<string | undefined>(undefined);
+
+    useEffect(() => {
+        const cur = installStatus?.status;
+        if (prevInstallStatusRef.current && prevInstallStatusRef.current !== cur) {
+            if (cur === "succeeded") {
+                void queryClient.invalidateQueries({ queryKey: LOCAL_SERVICES_STATUS_QUERY_KEY });
+                void queryClient.invalidateQueries({ queryKey: LOCAL_TTS_VOICES_QUERY_KEY });
+                message.success(installStatus?.message || "IndexTTS2 已下载并启动就绪");
+            } else if (cur === "failed" && installStatus?.message) {
+                message.error(installStatus.message);
+            }
+        }
+        prevInstallStatusRef.current = cur;
+    }, [installStatus?.status, installStatus?.message, message, queryClient]);
+
+    const formatBytes = (bytes?: number) => {
+        if (!bytes || bytes <= 0) return "0 MB";
+        if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    };
+
+    const handleStartIndexTTSInstall = async () => {
+        if (busyService || isInstallingIndexTTS) return;
+        setBusyService("indextts2");
+        try {
+            const next = await startIndexTTSInstall();
+            queryClient.setQueryData(INDEX_TTS_INSTALL_QUERY_KEY, next);
+            message.info("已开始下载并安装 IndexTTS2（约 7 GB，支持断点续传）");
+        } catch (err) {
+            message.error(err instanceof Error ? err.message : "启动 IndexTTS2 一键下载失败");
+        } finally {
+            setBusyService(null);
+        }
+    };
+
+    const handleCancelIndexTTSInstall = async () => {
+        try {
+            const next = await cancelIndexTTSInstall();
+            queryClient.setQueryData(INDEX_TTS_INSTALL_QUERY_KEY, next);
+            message.info("已取消 IndexTTS2 下载");
+        } catch (err) {
+            message.error(err instanceof Error ? err.message : "取消下载失败");
+        }
+    };
 
     const services = statusQuery.data?.services ?? [];
     const voiceCount = voicesQuery.data?.voices?.length ?? 0;
@@ -180,6 +240,28 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                             {svc.lastError}
                                         </p>
                                     ) : null}
+                                    {svc.id === "indextts2" && installStatus && installStatus.status !== "idle" ? (
+                                        <div className="mt-2 rounded-lg border px-3 py-2" style={{ borderColor: "var(--user-border)", background: "var(--user-surface)" }}>
+                                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                <span style={{ color: installStatus.status === "failed" ? "var(--ant-color-error, #ff4d4f)" : "var(--user-ink)" }}>
+                                                    {installStatus.message || installStatus.status}
+                                                </span>
+                                                {installStatus.totalBytes ? (
+                                                    <span className="tabular-nums" style={{ color: "var(--user-ink-soft)" }}>
+                                                        {formatBytes(installStatus.completedBytes)} / {formatBytes(installStatus.totalBytes)}
+                                                    </span>
+                                                ) : null}
+                                            </div>
+                                            {isInstallingIndexTTS || installStatus.status === "succeeded" ? (
+                                                <Progress
+                                                    size="small"
+                                                    percent={installStatus.percent ?? 0}
+                                                    status={installStatus.status === "succeeded" ? "success" : "active"}
+                                                    className="mt-1 mb-0"
+                                                />
+                                            ) : null}
+                                        </div>
+                                    ) : null}
                                 </div>
 
                                 <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -188,21 +270,39 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                         <Switch
                                             size="small"
                                             checked={svc.autoStart}
-                                            disabled={isBusy}
+                                            disabled={isBusy || (svc.id === "indextts2" && isInstallingIndexTTS)}
                                             aria-label={`${svc.label} 自动启动`}
                                             onChange={(checked) => void toggleAutoStart(svc, checked)}
                                         />
                                     </label>
-                                    {!isRunning ? (
-                                        <Button
-                                            size="small"
-                                            type="primary"
-                                            icon={<Play className="size-3.5" />}
-                                            loading={isBusy}
-                                            onClick={() => void runAction(svc.id, `已启动 ${svc.id}`, () => startLocalService(svc.id))}
-                                        >
-                                            启动
+                                    {svc.id === "indextts2" && isInstallingIndexTTS ? (
+                                        <Button size="small" danger onClick={() => void handleCancelIndexTTSInstall()}>
+                                            取消下载
                                         </Button>
+                                    ) : !isRunning ? (
+                                        <>
+                                            {svc.id === "indextts2" && (svc.state === "unconfigured" || !svc.serviceDir || !svc.pythonPath || svc.weightsReady === false) ? (
+                                                <Button
+                                                    size="small"
+                                                    type="primary"
+                                                    icon={<Download className="size-3.5" />}
+                                                    loading={isBusy}
+                                                    onClick={() => void handleStartIndexTTSInstall()}
+                                                >
+                                                    一键下载并启动
+                                                </Button>
+                                            ) : null}
+                                            <Button
+                                                size="small"
+                                                type={svc.id === "indextts2" && (svc.state === "unconfigured" || !svc.serviceDir || !svc.pythonPath || svc.weightsReady === false) ? "default" : "primary"}
+                                                icon={<Play className="size-3.5" />}
+                                                loading={isBusy}
+                                                disabled={svc.id === "indextts2" && svc.state === "unconfigured"}
+                                                onClick={() => void runAction(svc.id, `已启动 ${svc.id}`, () => startLocalService(svc.id))}
+                                            >
+                                                启动
+                                            </Button>
+                                        </>
                                     ) : (
                                         <>
                                             {svc.owned ? (

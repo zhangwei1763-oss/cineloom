@@ -95,8 +95,9 @@ type Manager struct {
 	startCtx       context.Context
 	startCancel    context.CancelFunc
 	startWg        sync.WaitGroup
-	closed         bool
-	museLogin      *museLogin
+	closed          bool
+	museLogin       *museLogin
+	indexttsInstall *indexttsInstallJob
 }
 
 func New(opts Options) *Manager {
@@ -528,6 +529,7 @@ func (m *Manager) Close(ctx context.Context) error {
 	m.startCancel = nil
 	m.mu.Unlock()
 	m.closeMuseLogin(ctx)
+	m.closeIndexTTSInstall(ctx)
 
 	if cancel != nil {
 		cancel()

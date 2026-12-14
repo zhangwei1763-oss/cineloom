@@ -140,3 +140,40 @@ export type LocalAntigravityConnectResult = {
 export function connectLocalAntigravity(): Promise<LocalAntigravityConnectResult> {
     return http.post<LocalAntigravityConnectResult>("/local-services/antigravity/connect", {}, { timeout: 42_000 });
 }
+
+export const INDEX_TTS_INSTALL_QUERY_KEY = ["indextts2-install-status"] as const;
+
+export type IndexTTSInstallStatus = {
+    status: "idle" | "preparing" | "downloading_runtime" | "installing_deps" | "downloading_weights" | "starting" | "succeeded" | "failed" | "cancelled";
+    phase?: string;
+    message?: string;
+    currentFile?: string;
+    completedFiles?: number;
+    totalFiles?: number;
+    completedBytes?: number;
+    totalBytes?: number;
+    percent?: number;
+    error?: string;
+};
+
+export function isIndexTTSInstallActive(state?: IndexTTSInstallStatus): boolean {
+    return (
+        state?.status === "preparing" ||
+        state?.status === "downloading_runtime" ||
+        state?.status === "installing_deps" ||
+        state?.status === "downloading_weights" ||
+        state?.status === "starting"
+    );
+}
+
+export function getIndexTTSInstallStatus(signal?: AbortSignal): Promise<IndexTTSInstallStatus> {
+    return http.get<IndexTTSInstallStatus>("/local-services/indextts2/install", { signal, timeout: 10_000 });
+}
+
+export function startIndexTTSInstall(): Promise<IndexTTSInstallStatus> {
+    return http.post<IndexTTSInstallStatus>("/local-services/indextts2/install", {}, { timeout: 15_000 });
+}
+
+export function cancelIndexTTSInstall(): Promise<IndexTTSInstallStatus> {
+    return http.post<IndexTTSInstallStatus>("/local-services/indextts2/install/cancel", {}, { timeout: 10_000 });
+}

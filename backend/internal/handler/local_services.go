@@ -52,6 +52,29 @@ func RegisterLocalServicesRoutes(r *gin.RouterGroup, owners workspaceOwners, mgr
 		ok(c, res)
 	})
 
+	group.GET("/indextts2/install", func(c *gin.Context) {
+		ok(c, mgr.IndexTTSInstallStatus())
+	})
+
+	group.POST("/indextts2/install", func(c *gin.Context) {
+		if !requireTrustedDesktopWritePrincipal(c, "下载并启动 IndexTTS2 只能在桌面应用内执行") {
+			return
+		}
+		res, err := mgr.StartIndexTTSInstall()
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, res)
+	})
+
+	group.POST("/indextts2/install/cancel", func(c *gin.Context) {
+		if !requireTrustedDesktopWritePrincipal(c, "取消下载 IndexTTS2 只能在桌面应用内执行") {
+			return
+		}
+		ok(c, mgr.CancelIndexTTSInstall())
+	})
+
 	group.PUT("/config", func(c *gin.Context) {
 		if !requireTrustedDesktopWritePrincipal(c, "本地服务配置只能在桌面应用内修改") {
 			return

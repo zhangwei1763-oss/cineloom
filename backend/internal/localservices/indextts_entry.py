@@ -183,16 +183,6 @@ def get_engine():
             _loading = False
 
 
-def list_voices():
-    if not VOICES.is_dir():
-        return []
-    return sorted(
-        p.stem
-        for p in VOICES.glob("*.wav")
-        if not p.is_symlink() and p.is_file() and VOICE_ID.fullmatch(p.stem)
-    )
-
-
 def resolve_voice_path(voice_id: str) -> Optional[Path]:
     if not VOICE_ID.fullmatch(voice_id):
         return None
@@ -239,7 +229,6 @@ def health():
         "loading": _loading,
         "device": _device,
         "error": _load_error,
-        "voices": list_voices(),
     }
 
 
