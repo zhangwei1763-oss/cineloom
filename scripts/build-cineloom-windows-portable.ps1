@@ -144,15 +144,73 @@ if (Test-Path -LiteralPath $bundledManifest -PathType Leaf) {
     }
 }
 
-Write-Host "[6/7] Packaging Windows FFmpeg media runtime, plugins, and Muse2API..." -ForegroundColor Cyan
+Write-Host "[6/7] Packaging Windows FFmpeg media runtime, official .beeftv-plugin archives, and Muse2API..." -ForegroundColor Cyan
 & (Join-Path $repoRoot "scripts\package-media-runtime-windows.ps1") -Destination (Join-Path $agentHostDest "media-runtime")
+
+function New-OfficialPluginZip([string]$PackageDir, [string]$OutputFile) {
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $roots = @("manifest.json", "README.md", "docs", "assets", "web", "backend", "LICENSE")
+    $files = New-Object System.Collections.Generic.List[object]
+    foreach ($rootName in $roots) {
+        $full = Join-Path $PackageDir $rootName
+        if (Test-Path -LiteralPath $full -PathType Leaf) {
+            $files.Add((Get-Item -LiteralPath $full))
+        } elseif (Test-Path -LiteralPath $full -PathType Container) {
+            Get-ChildItem -LiteralPath $full -Recurse -File | ForEach-Object { $files.Add($_) }
+        }
+    }
+    if ($files.Count -eq 0) { throw "Plugin source $PackageDir has no packable files" }
+    $prefixLength = $PackageDir.TrimEnd("\", "/").Length
+    $entries = New-Object System.Collections.Generic.List[object]
+    foreach ($file in $files) {
+        $relative = $file.FullName.Substring($prefixLength).TrimStart("\", "/")
+        $entries.Add([pscustomobject]@{ Path = $file.FullName; Name = $relative.Replace("\", "/") })
+    }
+    $sorted = $entries.ToArray()
+    [Array]::Sort($sorted, [System.Comparison[object]] { param($l, $r) [System.StringComparer]::Ordinal.Compare($l.Name, $r.Name) })
+    $tmp = "$OutputFile.tmp"
+    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+    $stream = [System.IO.File]::Open($tmp, [System.IO.FileMode]::Create)
+    $archive = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($entry in $sorted) {
+            $zipEntry = $archive.CreateEntry($entry.Name, [System.IO.Compression.CompressionLevel]::Optimal)
+            $entryStream = $zipEntry.Open()
+            try {
+                $inputStream = [System.IO.File]::OpenRead($entry.Path)
+                try { $inputStream.CopyTo($entryStream) } finally { $inputStream.Dispose() }
+            } finally { $entryStream.Dispose() }
+        }
+    } finally {
+        $archive.Dispose()
+        $stream.Dispose()
+    }
+    Move-Item -LiteralPath $tmp -Destination $OutputFile -Force
+}
 
 $pluginPkgSrc = Join-Path $repoRoot "plugin-packages"
 $pluginPkgDst = Join-Path $OutputDir "plugin-packages"
 New-Item -ItemType Directory -Force -Path $pluginPkgDst | Out-Null
-Get-ChildItem -LiteralPath $pluginPkgSrc -File -Filter "*.beeftv-plugin" -ErrorAction SilentlyContinue | ForEach-Object {
-    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $pluginPkgDst $_.Name) -Force
+
+$embedDocScript = Join-Path $pluginPkgSrc "embed-documentation.mjs"
+if (Test-Path -LiteralPath $embedDocScript -PathType Leaf) {
+    & bun $embedDocScript
+    if ($LASTEXITCODE -ne 0) { throw "plugin-packages/embed-documentation.mjs failed" }
 }
+
+$sourcePluginDirs = @(Get-ChildItem -LiteralPath $pluginPkgSrc -Directory | Where-Object {
+    Test-Path -LiteralPath (Join-Path $_.FullName "manifest.json") -PathType Leaf
+})
+foreach ($dir in $sourcePluginDirs) {
+    $outArchive = Join-Path $pluginPkgDst ($dir.Name + ".beeftv-plugin")
+    New-OfficialPluginZip -PackageDir $dir.FullName -OutputFile $outArchive
+}
+$packagedCount = @(Get-ChildItem -LiteralPath $pluginPkgDst -File -Filter "*.beeftv-plugin").Count
+if ($packagedCount -eq 0) {
+    throw "No official *.beeftv-plugin archives were packaged into $pluginPkgDst"
+}
+Write-Host "Packaged $packagedCount official *.beeftv-plugin archives into $pluginPkgDst" -ForegroundColor Green
 
 foreach ($rel in @("local-plugins", "services\muse2api")) {
     $src = Join-Path $repoRoot $rel
