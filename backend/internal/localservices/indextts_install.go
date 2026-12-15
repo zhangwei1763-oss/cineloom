@@ -288,23 +288,38 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 		s.Status = "installing_deps"
 		s.Phase = "installing_deps"
 		s.CurrentFile = "Python 3.10 + IndexTTS2 依赖"
-		s.Message = "正在准备独立 Python 环境并安装 IndexTTS2 依赖（首次耗时约 2–5 分钟）…"
+		s.Message = "正在准备独立 Python 环境并安装 IndexTTS2 依赖（含 PyTorch，已启用国内镜像加速）…"
 		s.Percent = 14
 	})
 
-	uvEnv := appendDetectedProxyEnv(append(os.Environ(),
+	uvEnvBase := appendDetectedProxyEnv(append(os.Environ(),
 		"UV_PYTHON_INSTALL_DIR="+filepath.Join(installRoot, "python"),
 		"UV_CACHE_DIR="+filepath.Join(installRoot, "uv-cache"),
 		"UV_LINK_MODE=copy",
+		"UV_HTTP_TIMEOUT=300",
 	))
+	uvEnvMirror := append(append([]string{}, uvEnvBase...),
+		"UV_DEFAULT_INDEX=https://mirrors.aliyun.com/pypi/simple/",
+		"UV_INDEX=pytorch-cuda=https://mirrors.aliyun.com/pytorch-wheels/cu128/",
+	)
 
-	if err := runCommandLogged(ctx, uvBin, []string{"sync", "--no-dev", "--python", "3.10"}, engineDir, uvEnv, m.logFilePath(ServiceIndexTTS)); err != nil {
+	syncArgs := []string{"sync", "--no-dev", "--python", "3.10"}
+	if err := runCommandLogged(ctx, uvBin, syncArgs, engineDir, uvEnvMirror, m.logFilePath(ServiceIndexTTS)); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return
 		}
-		finalStatus.Error = err.Error()
-		finalStatus.Message = "安装 IndexTTS2 Python 依赖失败，请查看日志：" + err.Error()
-		return
+		// Fallback to official PyPI / PyTorch indexes if China mirror fails.
+		m.setIndexTTSInstallStatus(job, func(s *IndexTTSInstallStatus) {
+			s.Message = "国内镜像拉取未成功，正在自动切换官方源安装 IndexTTS2 依赖…"
+		})
+		if fallbackErr := runCommandLogged(ctx, uvBin, syncArgs, engineDir, uvEnvBase, m.logFilePath(ServiceIndexTTS)); fallbackErr != nil {
+			if errors.Is(fallbackErr, context.Canceled) {
+				return
+			}
+			finalStatus.Error = fallbackErr.Error()
+			finalStatus.Message = "安装 IndexTTS2 Python 依赖失败，请查看日志：" + fallbackErr.Error()
+			return
+		}
 	}
 
 	if !isFile(venvPython) {
@@ -323,13 +338,19 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 		s.Percent = 24
 	})
 
-	if err := runCommandLogged(ctx, uvBin, []string{"pip", "install", "--python", venvPython, "fastapi", "uvicorn", "python-multipart"}, engineDir, uvEnv, m.logFilePath(ServiceIndexTTS)); err != nil {
+	pipArgs := []string{"pip", "install", "--python", venvPython, "fastapi", "uvicorn", "python-multipart"}
+	if err := runCommandLogged(ctx, uvBin, pipArgs, engineDir, uvEnvMirror, m.logFilePath(ServiceIndexTTS)); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return
 		}
-		finalStatus.Error = err.Error()
-		finalStatus.Message = "安装 FastAPI / Uvicorn 依赖失败：" + err.Error()
-		return
+		if fallbackErr := runCommandLogged(ctx, uvBin, pipArgs, engineDir, uvEnvBase, m.logFilePath(ServiceIndexTTS)); fallbackErr != nil {
+			if errors.Is(fallbackErr, context.Canceled) {
+				return
+			}
+			finalStatus.Error = fallbackErr.Error()
+			finalStatus.Message = "安装 FastAPI / Uvicorn 依赖失败：" + fallbackErr.Error()
+			return
+		}
 	}
 
 	// Step 3: Download & verify model weights (~7 GB)
