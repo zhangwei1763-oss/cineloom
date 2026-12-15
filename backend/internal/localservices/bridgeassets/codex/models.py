@@ -21,6 +21,34 @@ def valid_id(value):
         r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}", value)
 
 
+def desktop_api_key(summary):
+    """Only honor the active, user-configured HTTPS endpoint, never workspace overrides."""
+    from pathlib import Path
+    try:
+        import tomllib
+    except ImportError:  # Python 3.10: preserve unauthenticated catalog discovery.
+        return None
+    base = summary.get("baseUrl") or ""
+    provider = summary.get("id")
+    if not provider or not base.startswith("https://"):
+        return None
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    if not home.is_absolute():
+        return None
+    try:
+        config = tomllib.loads((home / "config.toml").read_text("utf-8-sig"))
+        active = config.get("model_providers", {}).get(provider, {})
+        if (config.get("model_provider") != provider
+                or active.get("requires_openai_auth") is not True
+                or active.get("base_url", "").rstrip("/") != base.rstrip("/")):
+            return None
+        auth = json.loads((home / "auth.json").read_text("utf-8-sig"))
+    except (OSError, ValueError, AttributeError):
+        return None
+    key = auth.get("OPENAI_API_KEY") if isinstance(auth, dict) else None
+    return key if isinstance(key, str) and key.strip() else None
+
+
 def gateway_models(summary, native):
     # The CLI may return its bundled picker even for an offline gateway.
     # Only use the active CLI gateway, never a URL supplied by a chat request.
@@ -38,6 +66,10 @@ def gateway_models(summary, native):
         if not env_key or not os.environ.get(env_key):
             raise RuntimeError("Gateway authentication unavailable")
         req.add_unredirected_header("Authorization", "Bearer " + os.environ[env_key])
+    elif auth.get("mode") == "externallyConfigured" and os.name == "nt":
+        key = desktop_api_key(summary)
+        if key:
+            req.add_unredirected_header("Authorization", "Bearer " + key)
     with urllib.request.build_opener(_NoRedirect()).open(req, timeout=8) as response:
         raw = response.read(2 * 1024 * 1024 + 1)
         if len(raw) > 2 * 1024 * 1024:

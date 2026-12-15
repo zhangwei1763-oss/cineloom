@@ -119,7 +119,30 @@ func lookPathAny(names ...string) string {
 }
 
 func codexExecutableWindows(home string) string {
-	candidates := []string{strings.TrimSpace(os.Getenv("BEEFTV_CODEX_BIN")), lookPathAny("codex")}
+	if override := executable(strings.TrimSpace(os.Getenv("BEEFTV_CODEX_BIN"))); override != "" {
+		return override
+	}
+	// Desktop installs versioned binaries. An older npm shim on PATH may
+	// not support modelProvider/list even when Desktop is up to date.
+	if local := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
+		root := filepath.Join(local, "OpenAI", "Codex", "bin")
+		entries, _ := os.ReadDir(root)
+		var latest string
+		var modified time.Time
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			path := filepath.Join(root, entry.Name(), "codex.exe")
+			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.ModTime().After(modified) {
+				latest, modified = path, info.ModTime()
+			}
+		}
+		if latest != "" {
+			return latest
+		}
+	}
+	candidates := []string{lookPathAny("codex")}
 	if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
 		candidates = append(candidates, filepath.Join(appData, "npm", "codex.cmd"), filepath.Join(appData, "npm", "codex.exe"))
 	}
