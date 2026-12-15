@@ -58,11 +58,17 @@ class AccountPoolManager:
                     acc = self.store.get_account(account_id)
                     if not acc or not acc.get("enabled", True) or not acc.get("cookies"):
                         raise MuseAuthError("指定账号不存在、已禁用或无有效凭据")
+                    if acc.get("ok") is False:
+                        raise MuseAuthError("指定账号会话已失效，已暂停调度，请重新登录导入 Cookie")
                     if account_id in full:
                         acc = None
                 else:
-                    # Prefer idle/less loaded accounts before filling remaining slots.
-                    live = [a for a in self.store.accounts if a.get("enabled", True) and a.get("cookies") and a["id"] not in full]
+                    # Prefer idle/less loaded accounts before filling remaining slots;
+                    # skip accounts quarantined by a prior auth failure (ok is False).
+                    live = [
+                        a for a in self.store.accounts
+                        if a.get("enabled", True) and a.get("cookies") and a.get("ok") is not False and a["id"] not in full
+                    ]
                     if live:
                         minimum = min(self._active[a["id"]] for a in live)
                         excluded = full | {a["id"] for a in live if self._active[a["id"]] > minimum}
@@ -75,8 +81,11 @@ class AccountPoolManager:
                     self._active[acc["id"]] += 1
                     self._owned()[acc["id"]] += 1
                     return copy.deepcopy(acc)
-                if not any(a.get("enabled", True) and a.get("cookies") for a in self.store.accounts):
+                enabled_with_cookies = [a for a in self.store.accounts if a.get("enabled", True) and a.get("cookies")]
+                if not enabled_with_cookies:
                     raise MuseAuthError("没有可用账号，请先导入有效会话")
+                if not any(a.get("ok") is not False for a in enabled_with_cookies):
+                    raise MuseAuthError("所有已启用账号会话均已失效（认证失败），已暂停调度，请重新登录导入 Cookie")
                 self.cond.wait(timeout=.5 if remaining is None else min(remaining, .5))
 
     def release(self, aid):
