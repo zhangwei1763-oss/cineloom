@@ -25,15 +25,17 @@ const (
 
 // LocalCodexConnectResult summarizes the connected local Codex Bridge channel without exposing its key.
 type LocalCodexConnectResult struct {
-	ChannelID        string   `json:"channelId"`
-	Name             string   `json:"name"`
-	BaseURL          string   `json:"baseUrl"`
-	Models           []string `json:"models"`
-	DefaultModel     string   `json:"defaultModel"`
-	AlreadyConnected bool     `json:"alreadyConnected"`
+	ModelProfiles    []map[string]any `json:"modelProfiles,omitempty"`
+	ChannelID        string           `json:"channelId"`
+	Name             string           `json:"name"`
+	BaseURL          string           `json:"baseUrl"`
+	Models           []string         `json:"models"`
+	DefaultModel     string           `json:"defaultModel"`
+	AlreadyConnected bool             `json:"alreadyConnected"`
 }
 
 type codexCatalogEntry struct {
+	IsDefault       bool     `json:"is_default"`
 	ID              string   `json:"id"`
 	DisplayName     string   `json:"display_name"`
 	InputModalities []string `json:"input_modalities"`
@@ -45,6 +47,10 @@ var codexConfigModelRE = regexp.MustCompile(`(?m)^\s*model\s*=\s*["']([^"'\r\n]+
 // fetches its live Codex model catalog, and upserts the "local-codex" channel into the
 // active workspace model configuration.
 func (m *Manager) ConnectLocalCodex(ctx context.Context) (*LocalCodexConnectResult, error) {
+	return m.localCodex(ctx, false)
+}
+
+func (m *Manager) localCodex(ctx context.Context, preview bool) (*LocalCodexConnectResult, error) {
 	if m == nil || m.providerConfig == nil {
 		return nil, kernel.BadAuthRequest("当前工作区模型配置尚未初始化")
 	}
@@ -83,7 +89,11 @@ func (m *Manager) ConnectLocalCodex(ctx context.Context) (*LocalCodexConnectResu
 
 	models := make([]string, 0, len(catalog))
 	profiles := make([]map[string]any, 0, len(catalog))
+	defaultID := ""
 	for _, entry := range catalog {
+		if entry.IsDefault {
+			defaultID = entry.ID
+		}
 		models = append(models, entry.ID)
 		name := entry.DisplayName
 		if name == "" {
@@ -95,7 +105,10 @@ func (m *Manager) ConnectLocalCodex(ctx context.Context) (*LocalCodexConnectResu
 		}
 		profiles = append(profiles, profile)
 	}
-	preferred := preferredCodexModel(models)
+	preferred := preferredCodexModel(models, defaultID)
+	if preview {
+		return &LocalCodexConnectResult{Models: models, ModelProfiles: profiles, DefaultModel: preferred}, nil
+	}
 
 	alreadyConnected := false
 	qualified := localCodexChannelID + "::" + preferred
@@ -245,19 +258,22 @@ func fetchLocalCodexModels(ctx context.Context, baseURL, key string) ([]codexCat
 	return out, nil
 }
 
-func preferredCodexModel(models []string) string {
+func preferredCodexModel(models []string, defaults ...string) string {
 	if len(models) == 0 {
 		return ""
 	}
 	configPath := strings.TrimSpace(os.Getenv("BEEFTV_CODEX_CONFIG_FILE"))
 	if configPath == "" {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if root := strings.TrimSpace(os.Getenv("CODEX_HOME")); root != "" {
+			configPath = filepath.Join(root, "config.toml")
+		} else if home, err := os.UserHomeDir(); err == nil && home != "" {
 			configPath = filepath.Join(home, ".codex", "config.toml")
 		}
 	}
 	if configPath != "" {
 		if raw, err := os.ReadFile(configPath); err == nil {
-			if m := codexConfigModelRE.FindSubmatch(raw); len(m) >= 2 {
+			top := regexp.MustCompile(`(?m)^[ \t]*\[`).Split(string(raw), 2)[0]
+			if m := codexConfigModelRE.FindStringSubmatch(top); len(m) >= 2 {
 				wanted := strings.TrimSpace(string(m[1]))
 				for _, id := range models {
 					if id == wanted {
@@ -265,6 +281,11 @@ func preferredCodexModel(models []string) string {
 					}
 				}
 			}
+		}
+	}
+	for _, id := range models {
+		if len(defaults) > 0 && id == defaults[0] {
+			return id
 		}
 	}
 	return models[0]

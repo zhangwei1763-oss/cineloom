@@ -35,6 +35,8 @@ if sys.argv[1] == "exec":
     assert args[args.index("--sandbox") + 1] == "read-only"
     transcript = sys.stdin.read()
     assert "data:image" not in transcript
+    assert 'model_provider="fixture-provider"' in args
+    assert '--ignore-user-config' not in args
     Path(args[args.index("-o") + 1]).write_text(json.dumps({"text":"image-attached", "calls":[]}))
 else:
     for line in sys.stdin:
@@ -53,7 +55,10 @@ else:
                 assert params["tool"] == "video_understanding.video_view"
                 assert params["arguments"]["source_ref"] == "sediment://file_test"
                 result = {"content":[{"type":"image","data":"dGVzdC1pbWFnZS1ieXRlcw=="}]}
+        elif request["method"] == "modelProvider/list":
+            result = {"defaultProviderId":"fixture-provider"}
         elif request["method"] == "model/list":
+            assert request["params"]["modelProvider"] == "fixture-provider"
             if request["params"].get("cursor"):
                 assert request["params"]["cursor"] == "page-two"
                 result = {"data":[{"model":"fixture-plain"}], "nextCursor":None}

@@ -28,6 +28,18 @@ func RegisterLocalServicesRoutes(r *gin.RouterGroup, owners workspaceOwners, mgr
 		ok(c, mgr.Status(c.Request.Context()))
 	})
 
+	group.POST("/bridge-catalog/:provider", func(c *gin.Context) {
+		if !requireTrustedDesktopWritePrincipal(c, "同步本机模型只能在桌面应用内执行") {
+			return
+		}
+		res, err := mgr.LocalBridgeCatalog(c.Request.Context(), c.Param("provider"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, res)
+	})
+
 	group.POST("/codex/connect", func(c *gin.Context) {
 		if !requireTrustedDesktopWritePrincipal(c, "接入本机 Codex 只能在桌面应用内执行") {
 			return
