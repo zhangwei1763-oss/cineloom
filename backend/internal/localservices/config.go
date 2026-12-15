@@ -66,6 +66,12 @@ type ServiceConfigPatch struct {
 func defaultConfig(dataDir string) Config {
 	museDir := detectMuseServiceDir()
 	musePy := detectVenvPython(museDir)
+	if (musePy == "" || !isFile(musePy)) && dataDir != "" {
+		_, _, managedMusePy := managedMuseVenvPaths(dataDir)
+		if isFile(managedMusePy) {
+			musePy = managedMusePy
+		}
+	}
 	profileRoot := ""
 	if dataDir != "" {
 		profileRoot = filepath.Join(dataDir, "local-services", "muse-browser")

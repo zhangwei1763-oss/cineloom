@@ -11,7 +11,14 @@ MAX_IMAGE_BYTES = 12 * 1024 * 1024
 MAX_TEXT_PART_CHARS = 48000
 MAX_TRANSCRIPT_CHARS = 360000
 
-STATE = Path.home() / 'Library/Application Support/BeefTV-Codex-Bridge'
+STATE = Path(
+    os.environ.get('CINELOOM_BRIDGE_STATE_DIR')
+    or (
+        Path(os.environ.get('LOCALAPPDATA') or (Path.home() / 'AppData/Local')) / 'CineLoom' / 'BeefTV-Codex-Bridge'
+        if os.name == 'nt'
+        else Path.home() / 'Library/Application Support/BeefTV-Codex-Bridge'
+    )
+)
 STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
 KEY = STATE / 'local.key'
 if not KEY.exists():

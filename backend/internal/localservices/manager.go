@@ -98,6 +98,7 @@ type Manager struct {
 	closed          bool
 	museLogin       *museLogin
 	indexttsInstall *indexttsInstallJob
+	museInstall     *museInstallJob
 }
 
 func New(opts Options) *Manager {
@@ -530,6 +531,7 @@ func (m *Manager) Close(ctx context.Context) error {
 	m.mu.Unlock()
 	m.closeMuseLogin(ctx)
 	m.closeIndexTTSInstall(ctx)
+	m.closeMuseInstall(ctx)
 
 	if cancel != nil {
 		cancel()

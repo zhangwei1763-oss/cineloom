@@ -185,7 +185,7 @@ func resolveCodexBridgeKeyPath() (string, error) {
 	if err != nil || strings.TrimSpace(home) == "" {
 		return "", errors.New("无法定位用户目录以查找本机 Codex Bridge 密钥")
 	}
-	return filepath.Join(home, "Library", "Application Support", "BeefTV-Codex-Bridge", "local.key"), nil
+	return filepath.Join(codexBridge.stateDir(home), "local.key"), nil
 }
 
 func fetchLocalCodexModels(ctx context.Context, baseURL, key string) ([]codexCatalogEntry, error) {

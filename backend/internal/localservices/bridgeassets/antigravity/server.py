@@ -7,6 +7,7 @@ import queue
 import re
 import secrets
 import selectors
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -21,8 +22,15 @@ import original_video
 import visual_review
 
 PORT = 18625
-STATE = Path.home() / "Library/Application Support/CineLoom-Antigravity-Bridge"
-AGY = os.environ.get("CINELOOM_AGY_BIN") or str(Path.home() / ".local/bin/agy")
+STATE = Path(
+    os.environ.get("CINELOOM_BRIDGE_STATE_DIR")
+    or (
+        Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData/Local")) / "CineLoom" / "CineLoom-Antigravity-Bridge"
+        if os.name == "nt"
+        else Path.home() / "Library/Application Support/CineLoom-Antigravity-Bridge"
+    )
+)
+AGY = os.environ.get("CINELOOM_AGY_BIN") or shutil.which("agy") or str(Path.home() / ".local/bin/agy")
 MAX_BODY = 8 * 1024**2
 MAX_TRANSCRIPT = 420_000
 SAFE_ACP_TRANSCRIPT = 145_000
@@ -145,6 +153,8 @@ def cli_env():
         "HOME", "USER", "LOGNAME", "PATH", "TMPDIR", "LANG", "LC_ALL",
         "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
         "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+        "SYSTEMROOT", "SystemRoot", "COMSPEC", "ComSpec", "APPDATA",
+        "LOCALAPPDATA", "USERPROFILE", "TEMP", "TMP", "PATHEXT",
     }
     return {k: v for k, v in os.environ.items() if k in allowed}
 
@@ -855,7 +865,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    os.umask(0o077)
+    if os.name != "nt":
+        os.umask(0o077)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     key_path = STATE / "local.key"
     if not key_path.exists():
