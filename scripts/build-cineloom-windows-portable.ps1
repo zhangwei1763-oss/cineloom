@@ -1,0 +1,158 @@
+﻿#Requires -Version 5.1
+<#
+.SYNOPSIS
+    Build a self-contained, portable Windows x64 CineLoom one-click launch package.
+
+.OUTPUTS
+    <OutputDir>\CineLoom.exe
+    <OutputDir>\cli\cineloom.exe
+    <OutputDir>\agent-host\... (Node runtime, bundled-plugins, media-runtime\ffmpeg.exe)
+    <OutputDir>\plugin-packages\*.beeftv-plugin
+    <OutputDir>\local-plugins\...
+    <OutputDir>\services\muse2api\...
+    <OutputDir>\双击启动-CineLoom.bat
+    Optionally <ZipOutput> (CineLoom-Windows-x64-Portable.zip)
+#>
+[CmdletBinding()]
+param(
+    [string]$OutputDir = "",
+    [string]$ZipOutput = ""
+)
+
+$ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $false
+
+if ($env:OS -ne "Windows_NT") {
+    throw "scripts/build-cineloom-windows-portable.ps1 must run on Windows."
+}
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+if ([string]::IsNullOrWhiteSpace($OutputDir)) {
+    $OutputDir = Join-Path $repoRoot "dist\CineLoom-Windows-x64-Portable"
+}
+
+$desktopDir = Join-Path $repoRoot "backend\cmd\desktop"
+$webDir = Join-Path $repoRoot "web"
+$frontendDist = Join-Path $desktopDir "frontend\dist"
+$versionValue = (Get-Content -LiteralPath (Join-Path $repoRoot "VERSION") -Raw).Trim()
+if ([string]::IsNullOrWhiteSpace($versionValue)) { $versionValue = "v1.1.0" }
+
+$commitValue = "unknown"
+try {
+    $sha = (& git -C $repoRoot rev-parse --short HEAD 2>$null).Trim()
+    if ($sha) { $commitValue = $sha }
+} catch {}
+
+$buildTime = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+$ldflags = "-s -w -H windowsgui -X infinite-canvas/backend/internal/buildinfo.Version=$versionValue -X infinite-canvas/backend/internal/buildinfo.Commit=$commitValue -X infinite-canvas/backend/internal/buildinfo.BuildTime=$buildTime"
+
+Write-Host "[1/7] Checking toolchain (go, bun, gcc)..." -ForegroundColor Cyan
+foreach ($cmd in @("go", "bun", "gcc")) {
+    if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) {
+        throw "Required tool '$cmd' not found in PATH."
+    }
+}
+$env:CGO_ENABLED = "1"
+$env:GOOS = "windows"
+$env:GOARCH = "amd64"
+$env:BEEFTV_DIST_PLATFORM = "windows-amd64"
+
+Write-Host "[2/7] Building frontend (web/dist -> backend/cmd/desktop/frontend/dist)..." -ForegroundColor Cyan
+Push-Location $webDir
+try {
+    & bun install --frozen-lockfile
+    if ($LASTEXITCODE -ne 0) { throw "bun install failed" }
+    & bun run build:desktop
+    if ($LASTEXITCODE -ne 0) { throw "bun run build:desktop failed" }
+} finally {
+    Pop-Location
+}
+if (Test-Path -LiteralPath $frontendDist) {
+    Remove-Item -LiteralPath $frontendDist -Recurse -Force
+}
+New-Item -ItemType Directory -Force -Path $frontendDist | Out-Null
+Copy-Item -Path (Join-Path $webDir "dist\*") -Destination $frontendDist -Recurse -Force
+
+Write-Host "[3/7] Preparing output directory: $OutputDir" -ForegroundColor Cyan
+if (Test-Path -LiteralPath $OutputDir) {
+    Remove-Item -LiteralPath $OutputDir -Recurse -Force
+}
+New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+
+Write-Host "[4/7] Building CineLoom.exe and cli/cineloom.exe..." -ForegroundColor Cyan
+$exePath = Join-Path $OutputDir "CineLoom.exe"
+$cliDir = Join-Path $OutputDir "cli"
+New-Item -ItemType Directory -Force -Path $cliDir | Out-Null
+$cliPath = Join-Path $cliDir "cineloom.exe"
+
+Push-Location (Join-Path $repoRoot "backend")
+try {
+    & go build -trimpath -tags "desktop,production" -ldflags $ldflags -o $exePath ./cmd/desktop
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+        throw "Failed to build CineLoom.exe"
+    }
+    $cliLdflags = "-s -w -X infinite-canvas/backend/internal/buildinfo.Version=$versionValue -X infinite-canvas/backend/internal/buildinfo.Commit=$commitValue -X infinite-canvas/backend/internal/buildinfo.BuildTime=$buildTime"
+    & go build -trimpath -ldflags $cliLdflags -o $cliPath ./cmd/beeftv
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $cliPath -PathType Leaf)) {
+        throw "Failed to build cli/cineloom.exe"
+    }
+} finally {
+    Pop-Location
+}
+
+Write-Host "[5/7] Packaging agent-host (windows/amd64 Node runtime + bundled plugins)..." -ForegroundColor Cyan
+$agentHostDest = Join-Path $OutputDir "agent-host"
+& bun (Join-Path $repoRoot "scripts\package-agent-host.mjs") "windows/amd64" $agentHostDest
+if ($LASTEXITCODE -ne 0) { throw "package-agent-host.mjs failed" }
+
+$bundledManifest = Join-Path $repoRoot "plugin-packages\bundled-plugin-dirs.txt"
+if (Test-Path -LiteralPath $bundledManifest -PathType Leaf) {
+    $bundledDest = Join-Path $agentHostDest "bundled-plugins"
+    New-Item -ItemType Directory -Force -Path $bundledDest | Out-Null
+    Get-Content -LiteralPath $bundledManifest | ForEach-Object {
+        $name = ($_.Split("#")[0]).Trim()
+        if (-not [string]::IsNullOrWhiteSpace($name)) {
+            $src = Join-Path $repoRoot "plugin-packages\$name"
+            if (Test-Path -LiteralPath $src -PathType Container) {
+                Copy-Item -LiteralPath $src -Destination (Join-Path $bundledDest $name) -Recurse -Force
+            }
+        }
+    }
+}
+
+Write-Host "[6/7] Packaging Windows FFmpeg media runtime, plugins, and Muse2API..." -ForegroundColor Cyan
+& (Join-Path $repoRoot "scripts\package-media-runtime-windows.ps1") -Destination (Join-Path $agentHostDest "media-runtime")
+
+$pluginPkgSrc = Join-Path $repoRoot "plugin-packages"
+$pluginPkgDst = Join-Path $OutputDir "plugin-packages"
+New-Item -ItemType Directory -Force -Path $pluginPkgDst | Out-Null
+Get-ChildItem -LiteralPath $pluginPkgSrc -File -Filter "*.beeftv-plugin" -ErrorAction SilentlyContinue | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $pluginPkgDst $_.Name) -Force
+}
+
+foreach ($rel in @("local-plugins", "services\muse2api")) {
+    $src = Join-Path $repoRoot $rel
+    if (Test-Path -LiteralPath $src -PathType Container) {
+        $dst = Join-Path $OutputDir $rel
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
+        Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
+    }
+}
+
+# Include one-click launcher inside the portable zip as well
+$portableScripts = Join-Path $OutputDir "scripts"
+New-Item -ItemType Directory -Force -Path $portableScripts | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot "scripts\windows-oneclick-start.ps1") -Destination (Join-Path $portableScripts "windows-oneclick-start.ps1") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "双击启动-CineLoom.bat") -Destination (Join-Path $OutputDir "双击启动-CineLoom.bat") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "WINDOWS-README.md") -Destination (Join-Path $OutputDir "WINDOWS-README.md") -Force
+
+Write-Host "[7/7] Finalizing portable package..." -ForegroundColor Cyan
+if (-not [string]::IsNullOrWhiteSpace($ZipOutput)) {
+    $zipParent = Split-Path -Parent $ZipOutput
+    if ($zipParent) { New-Item -ItemType Directory -Force -Path $zipParent | Out-Null }
+    if (Test-Path -LiteralPath $ZipOutput) { Remove-Item -LiteralPath $ZipOutput -Force }
+    Compress-Archive -Path (Join-Path $OutputDir "*") -DestinationPath $ZipOutput -CompressionLevel Optimal
+    Write-Host "Portable ZIP ready: $ZipOutput" -ForegroundColor Green
+}
+
+Write-Host "Portable folder ready: $OutputDir" -ForegroundColor Green
