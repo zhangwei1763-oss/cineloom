@@ -146,7 +146,9 @@ func (m *Manager) runMuseLogin(ctx context.Context, job *museLogin, cfg ServiceC
 		_ = cmd.Cancel()
 		_ = pipe.Close()
 	}
-	if err := cmd.Wait(); err != nil || credentials == nil || ctx.Err() != nil {
+	waitErr := cmd.Wait()
+	if credentials == nil || ctx.Err() != nil {
+		_ = waitErr
 		return
 	}
 	m.mu.Lock()

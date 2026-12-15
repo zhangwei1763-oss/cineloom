@@ -75,7 +75,24 @@ export function MuseAccountModal({ open, onClose, service }: { open: boolean; on
                         void message.info(result.status === "busy" ? "保活已在运行" : "保活请求已处理");
                         await refresh();
                     })}>全池保活</Button>
-                    {ready && service?.adminUrl && <a href={service.adminUrl} target="_blank" rel="noreferrer">打开完整后台</a>}
+                    {ready && service?.adminUrl && (
+                        <Button
+                            type="link"
+                            size="small"
+                            className="px-1"
+                            onClick={() => {
+                                const targetUrl = service.adminUrl;
+                                if (!targetUrl) return;
+                                if (window.runtime?.BrowserOpenURL) {
+                                    window.runtime.BrowserOpenURL(targetUrl);
+                                    return;
+                                }
+                                window.open(targetUrl, "_blank", "noopener,noreferrer");
+                            }}
+                        >
+                            打开完整后台
+                        </Button>
+                    )}
                 </Space>
                 {accounts.isError && <Alert type="error" message={accounts.error.message} action={<Button onClick={() => void accounts.refetch()}>重试</Button>} />}
                 {ready && accounts.isFetching && !accounts.data && <p>正在读取账号…</p>}

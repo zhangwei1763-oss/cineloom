@@ -1,3 +1,4 @@
+import { VoxSettings } from "@/components/local-tts/vox-settings";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Progress, Switch } from "antd";
 import { Download, ExternalLink, FileAudio, FileText, Play, RefreshCw, RotateCw, Square } from "lucide-react";
@@ -226,7 +227,7 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
         <div className="space-y-4">
             <div className="account-setting-row">
                 <div>
-                    <h3>本地 IndexTTS2 音色库</h3>
+                    <h3>共享参考音色库</h3>
                     <p>已保存 {voiceCount} 个参考音色，支持在软件内直接导入、试听原声、重命名与删除，画布音频节点即时生效。</p>
                 </div>
                 <Button type="primary" icon={<FileAudio className="size-4" />} onClick={() => setVoiceLibraryOpen(true)}>
@@ -234,6 +235,7 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                 </Button>
             </div>
 
+            <VoxSettings />
             <div className="flex items-center justify-between pt-2">
                 <h3 className="m-0 text-sm font-medium" style={{ color: "var(--user-ink)" }}>
                     自动启动伴生服务
@@ -425,11 +427,21 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                     {svc.id === "muse2api" ? (
                                         <Button size="small" type="primary" onClick={() => setMuseAccountsOpen(true)}>管理 / 添加账号</Button>
                                     ) : svc.adminUrl && isRunning ? (
-                                        <a href={svc.adminUrl} target="_blank" rel="noopener noreferrer">
-                                            <Button size="small" icon={<ExternalLink className="size-3.5" />}>
-                                                管理页 / 账号
-                                            </Button>
-                                        </a>
+                                        <Button
+                                            size="small"
+                                            icon={<ExternalLink className="size-3.5" />}
+                                            onClick={() => {
+                                                const targetUrl = svc.adminUrl;
+                                                if (!targetUrl) return;
+                                                if (window.runtime?.BrowserOpenURL) {
+                                                    window.runtime.BrowserOpenURL(targetUrl);
+                                                    return;
+                                                }
+                                                window.open(targetUrl, "_blank", "noopener,noreferrer");
+                                            }}
+                                        >
+                                            管理页 / 账号
+                                        </Button>
                                     ) : null}
                                     <Button size="small" icon={<FileText className="size-3.5" />} onClick={() => void openLogs(svc.id)}>
                                         日志
