@@ -75,6 +75,29 @@ func RegisterLocalServicesRoutes(r *gin.RouterGroup, owners workspaceOwners, mgr
 		ok(c, mgr.CancelIndexTTSInstall())
 	})
 
+	group.GET("/muse2api/install", func(c *gin.Context) {
+		ok(c, mgr.MuseInstallStatus())
+	})
+
+	group.POST("/muse2api/install", func(c *gin.Context) {
+		if !requireTrustedDesktopWritePrincipal(c, "安装并启动 Muse2API 只能在桌面应用内执行") {
+			return
+		}
+		status, err := mgr.StartMuseInstall(c.Request.Context())
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, status)
+	})
+
+	group.POST("/muse2api/install/cancel", func(c *gin.Context) {
+		if !requireTrustedDesktopWritePrincipal(c, "取消安装 Muse2API 只能在桌面应用内执行") {
+			return
+		}
+		ok(c, mgr.CancelMuseInstall())
+	})
+
 	group.PUT("/config", func(c *gin.Context) {
 		if !requireTrustedDesktopWritePrincipal(c, "本地服务配置只能在桌面应用内修改") {
 			return

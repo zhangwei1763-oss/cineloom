@@ -7,15 +7,20 @@ import { MuseAccountModal } from "@/components/local-muse/muse-account-modal";
 import { LocalVoiceLibraryModal } from "@/components/local-tts/local-voice-library-modal";
 import {
     cancelIndexTTSInstall,
+    cancelMuseInstall,
     getIndexTTSInstallStatus,
     getLocalServiceLogs,
     getLocalServicesStatus,
+    getMuseInstallStatus,
     INDEX_TTS_INSTALL_QUERY_KEY,
     isIndexTTSInstallActive,
+    isMuseInstallActive,
     LOCAL_SERVICES_STATUS_QUERY_KEY,
+    MUSE_INSTALL_QUERY_KEY,
     restartLocalService,
     startIndexTTSInstall,
     startLocalService,
+    startMuseInstall,
     stopLocalService,
     updateLocalServicesConfig,
     type LocalServiceId,
@@ -70,6 +75,30 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
     const isInstallingIndexTTS = isIndexTTSInstallActive(installStatus);
     const prevInstallStatusRef = useRef<string | undefined>(undefined);
 
+    const museInstallQuery = useQuery({
+        queryKey: MUSE_INSTALL_QUERY_KEY,
+        queryFn: ({ signal }) => getMuseInstallStatus(signal),
+        enabled,
+        refetchInterval: (query) => (isMuseInstallActive(query.state.data) ? 1_500 : false),
+    });
+
+    const museInstallStatus = museInstallQuery.data;
+    const isInstallingMuse = isMuseInstallActive(museInstallStatus);
+    const prevMuseInstallStatusRef = useRef<string | undefined>(undefined);
+
+    useEffect(() => {
+        const cur = museInstallStatus?.status;
+        if (prevMuseInstallStatusRef.current && prevMuseInstallStatusRef.current !== cur) {
+            if (cur === "succeeded") {
+                void queryClient.invalidateQueries({ queryKey: LOCAL_SERVICES_STATUS_QUERY_KEY });
+                message.success(museInstallStatus?.message || "Muse2API 已安装并启动就绪");
+            } else if (cur === "failed" && museInstallStatus?.message) {
+                message.error(museInstallStatus.message);
+            }
+        }
+        prevMuseInstallStatusRef.current = cur;
+    }, [museInstallStatus?.status, museInstallStatus?.message, message, queryClient]);
+
     useEffect(() => {
         const cur = installStatus?.status;
         if (prevInstallStatusRef.current && prevInstallStatusRef.current !== cur) {
@@ -111,6 +140,30 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
             message.info("已取消 IndexTTS2 下载");
         } catch (err) {
             message.error(err instanceof Error ? err.message : "取消下载失败");
+        }
+    };
+
+    const handleStartMuseInstall = async () => {
+        if (busyService || isInstallingMuse) return;
+        setBusyService("muse2api");
+        try {
+            const next = await startMuseInstall();
+            queryClient.setQueryData(MUSE_INSTALL_QUERY_KEY, next);
+            message.info("已开始一键创建 Muse2API Python 环境并安装依赖");
+        } catch (err) {
+            message.error(err instanceof Error ? err.message : "启动 Muse2API 一键安装失败");
+        } finally {
+            setBusyService(null);
+        }
+    };
+
+    const handleCancelMuseInstall = async () => {
+        try {
+            const next = await cancelMuseInstall();
+            queryClient.setQueryData(MUSE_INSTALL_QUERY_KEY, next);
+            message.info("已取消 Muse2API 环境安装");
+        } catch (err) {
+            message.error(err instanceof Error ? err.message : "取消安装失败");
         }
     };
 
@@ -240,6 +293,28 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                             {svc.lastError}
                                         </p>
                                     ) : null}
+                                    {svc.id === "muse2api" && museInstallStatus && museInstallStatus.status !== "idle" ? (
+                                        <div className="mt-2 rounded-lg border px-3 py-2" style={{ borderColor: "var(--user-border)", background: "var(--user-surface)" }}>
+                                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                <span style={{ color: museInstallStatus.status === "failed" ? "var(--ant-color-error, #ff4d4f)" : "var(--user-ink)" }}>
+                                                    {museInstallStatus.message || museInstallStatus.status}
+                                                </span>
+                                                {museInstallStatus.totalBytes ? (
+                                                    <span className="tabular-nums" style={{ color: "var(--user-ink-soft)" }}>
+                                                        {formatBytes(museInstallStatus.completedBytes)} / {formatBytes(museInstallStatus.totalBytes)}
+                                                    </span>
+                                                ) : null}
+                                            </div>
+                                            {isInstallingMuse || museInstallStatus.status === "succeeded" ? (
+                                                <Progress
+                                                    size="small"
+                                                    percent={museInstallStatus.percent ?? 0}
+                                                    status={museInstallStatus.status === "succeeded" ? "success" : "active"}
+                                                    className="mt-1 mb-0"
+                                                />
+                                            ) : null}
+                                        </div>
+                                    ) : null}
                                     {svc.id === "indextts2" && installStatus && installStatus.status !== "idle" ? (
                                         <div className="mt-2 rounded-lg border px-3 py-2" style={{ borderColor: "var(--user-border)", background: "var(--user-surface)" }}>
                                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -270,7 +345,7 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                         <Switch
                                             size="small"
                                             checked={svc.autoStart}
-                                            disabled={isBusy || (svc.id === "indextts2" && isInstallingIndexTTS)}
+                                            disabled={isBusy || (svc.id === "indextts2" && isInstallingIndexTTS) || (svc.id === "muse2api" && isInstallingMuse)}
                                             aria-label={`${svc.label} 自动启动`}
                                             onChange={(checked) => void toggleAutoStart(svc, checked)}
                                         />
@@ -279,8 +354,23 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                         <Button size="small" danger onClick={() => void handleCancelIndexTTSInstall()}>
                                             取消下载
                                         </Button>
+                                    ) : svc.id === "muse2api" && isInstallingMuse ? (
+                                        <Button size="small" danger onClick={() => void handleCancelMuseInstall()}>
+                                            取消安装
+                                        </Button>
                                     ) : !isRunning ? (
                                         <>
+                                            {svc.id === "muse2api" && (svc.state === "unconfigured" || svc.state === "error" || !svc.pythonPath) ? (
+                                                <Button
+                                                    size="small"
+                                                    type="primary"
+                                                    icon={<Download className="size-3.5" />}
+                                                    loading={isBusy}
+                                                    onClick={() => void handleStartMuseInstall()}
+                                                >
+                                                    一键安装并启动
+                                                </Button>
+                                            ) : null}
                                             {svc.id === "indextts2" && (svc.state === "unconfigured" || !svc.serviceDir || !svc.pythonPath || svc.weightsReady === false) ? (
                                                 <Button
                                                     size="small"
@@ -294,7 +384,12 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                             ) : null}
                                             <Button
                                                 size="small"
-                                                type={svc.id === "indextts2" && (svc.state === "unconfigured" || !svc.serviceDir || !svc.pythonPath || svc.weightsReady === false) ? "default" : "primary"}
+                                                type={
+                                                    (svc.id === "indextts2" && (svc.state === "unconfigured" || !svc.serviceDir || !svc.pythonPath || svc.weightsReady === false)) ||
+                                                    (svc.id === "muse2api" && (svc.state === "unconfigured" || svc.state === "error" || !svc.pythonPath))
+                                                        ? "default"
+                                                        : "primary"
+                                                }
                                                 icon={<Play className="size-3.5" />}
                                                 loading={isBusy}
                                                 disabled={svc.id === "indextts2" && svc.state === "unconfigured"}

@@ -177,3 +177,36 @@ export function startIndexTTSInstall(): Promise<IndexTTSInstallStatus> {
 export function cancelIndexTTSInstall(): Promise<IndexTTSInstallStatus> {
     return http.post<IndexTTSInstallStatus>("/local-services/indextts2/install/cancel", {}, { timeout: 10_000 });
 }
+
+export const MUSE_INSTALL_QUERY_KEY = ["muse2api-install-status"] as const;
+
+export type MuseInstallStatus = {
+    status: "idle" | "downloading_runtime" | "installing_deps" | "starting" | "succeeded" | "failed" | "cancelled";
+    phase?: string;
+    message?: string;
+    currentFile?: string;
+    completedBytes?: number;
+    totalBytes?: number;
+    percent?: number;
+    error?: string;
+};
+
+export function isMuseInstallActive(state?: MuseInstallStatus): boolean {
+    return (
+        state?.status === "downloading_runtime" ||
+        state?.status === "installing_deps" ||
+        state?.status === "starting"
+    );
+}
+
+export function getMuseInstallStatus(signal?: AbortSignal): Promise<MuseInstallStatus> {
+    return http.get<MuseInstallStatus>("/local-services/muse2api/install", { signal, timeout: 10_000 });
+}
+
+export function startMuseInstall(): Promise<MuseInstallStatus> {
+    return http.post<MuseInstallStatus>("/local-services/muse2api/install", {}, { timeout: 15_000 });
+}
+
+export function cancelMuseInstall(): Promise<MuseInstallStatus> {
+    return http.post<MuseInstallStatus>("/local-services/muse2api/install/cancel", {}, { timeout: 10_000 });
+}

@@ -41,6 +41,12 @@ func (b bridgeDefinition) baseURL() string {
 }
 
 func (b bridgeDefinition) stateDir(home string) string {
+	if runtime.GOOS == "windows" {
+		if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
+			return filepath.Join(local, "CineLoom", b.directory)
+		}
+		return filepath.Join(home, "AppData", "Local", "CineLoom", b.directory)
+	}
 	return filepath.Join(home, "Library", "Application Support", b.directory)
 }
 
@@ -93,10 +99,87 @@ func executable(paths ...string) string {
 		if !filepath.IsAbs(path) {
 			continue
 		}
-		if stat, err := os.Stat(path); err == nil && stat.Mode().IsRegular() && stat.Mode().Perm()&0111 != 0 {
+		if stat, err := os.Stat(path); err == nil && stat.Mode().IsRegular() && (runtime.GOOS == "windows" || stat.Mode().Perm()&0111 != 0) {
 			return path
 		}
 	}
+	return ""
+}
+
+func lookPathAny(names ...string) string {
+	for _, name := range names {
+		if p, err := exec.LookPath(name); err == nil && p != "" {
+			if abs, err := filepath.Abs(p); err == nil {
+				return abs
+			}
+			return p
+		}
+	}
+	return ""
+}
+
+func codexExecutableWindows(home string) string {
+	candidates := []string{strings.TrimSpace(os.Getenv("BEEFTV_CODEX_BIN"))}
+	if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
+		candidates = append(candidates, filepath.Join(appData, "npm", "codex.cmd"), filepath.Join(appData, "npm", "codex.exe"))
+	}
+	candidates = append(candidates,
+		filepath.Join(home, ".local", "bin", "codex.exe"),
+		filepath.Join(home, ".local", "bin", "codex.cmd"),
+		filepath.Join(home, "scoop", "shims", "codex.cmd"),
+		filepath.Join(home, "scoop", "shims", "codex.exe"),
+	)
+	if found := executable(candidates...); found != "" {
+		return found
+	}
+	return lookPathAny("codex.exe", "codex.cmd", "codex")
+}
+
+func antigravityExecutableWindows(home string) string {
+	candidates := []string{strings.TrimSpace(os.Getenv("CINELOOM_AGY_BIN"))}
+	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+		candidates = append(candidates,
+			filepath.Join(localApp, "Programs", "antigravity", "bin", "agy.exe"),
+			filepath.Join(localApp, "Programs", "antigravity", "bin", "agy.cmd"),
+			filepath.Join(localApp, "Antigravity", "bin", "agy.exe"),
+		)
+	}
+	candidates = append(candidates,
+		filepath.Join(home, ".local", "bin", "agy.exe"),
+		filepath.Join(home, ".local", "bin", "agy.cmd"),
+	)
+	if found := executable(candidates...); found != "" {
+		return found
+	}
+	return lookPathAny("agy.exe", "agy.cmd", "agy")
+}
+
+func bridgePythonWindows(home string) string {
+	if p := lookPathAny("python.exe", "python3.exe", "python"); p != "" && !strings.Contains(strings.ToLower(p), "windowsapps") {
+		return p
+	}
+	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+		for _, ver := range []string{"Python313", "Python312", "Python311", "Python310"} {
+			candidate := filepath.Join(localApp, "Programs", "Python", ver, "python.exe")
+			if isFile(candidate) {
+				return candidate
+			}
+		}
+	}
+	// Fallback to any CineLoom-managed uv venv python if available
+	if exe, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exe)
+		for _, rel := range []string{
+			filepath.Join("data", "local-services", "muse2api", ".venv", "Scripts", "python.exe"),
+			filepath.Join("data", "local-services", "indextts2", "engine", ".venv", "Scripts", "python.exe"),
+			filepath.Join("services", "muse2api", ".venv", "Scripts", "python.exe"),
+		} {
+			if candidate := filepath.Join(exeDir, rel); isFile(candidate) {
+				return candidate
+			}
+		}
+	}
+	_ = home
 	return ""
 }
 
@@ -159,8 +242,11 @@ func (b bridgeDefinition) ensure(ctx context.Context) error {
 	if b.ready(ctx, dir) {
 		return nil
 	}
+	if runtime.GOOS == "windows" {
+		return b.ensureWindows(ctx, home, dir)
+	}
 	if runtime.GOOS != "darwin" {
-		return kernel.BadAuthRequest("此版本的本机模型桥一键启动仅支持 macOS 桌面版")
+		return kernel.BadAuthRequest("此版本的本机模型桥一键启动仅支持 macOS 与 Windows 桌面版")
 	}
 	python := executable("/usr/local/bin/python3", "/opt/homebrew/bin/python3")
 	if python == "" {
@@ -235,4 +321,74 @@ func (b bridgeDefinition) ensure(ctx context.Context) error {
 		time.Sleep(100 * time.Millisecond)
 	}
 	return kernel.NewAppError(kernel.CodeUnavailable, "本机桥未在规定时间内就绪")
+}
+
+func (b bridgeDefinition) ensureWindows(ctx context.Context, home, dir string) error {
+	python := bridgePythonWindows(home)
+	if python == "" {
+		return kernel.BadAuthRequest("未找到 Python 3。请先安装 Python 3.10+（或先在「本地服务与音色」一键安装 Muse2API/IndexTTS2 环境）后重试")
+	}
+	env := append([]string{}, os.Environ()...)
+	env = append(env, "CINELOOM_BRIDGE_STATE_DIR="+dir)
+	if b.id == "antigravity" {
+		binary := antigravityExecutableWindows(home)
+		if binary == "" {
+			return kernel.BadAuthRequest("未找到官方 Antigravity CLI（agy）。请先在 Windows 安装 agy 并登录 Google 账号后重试")
+		}
+		env = append(env, "CINELOOM_AGY_BIN="+binary)
+	} else {
+		binary := codexExecutableWindows(home)
+		if binary == "" {
+			return kernel.BadAuthRequest("未找到 Codex CLI（codex）。请先安装并登录 Codex 后重试")
+		}
+		env = append(env, "BEEFTV_CODEX_BIN="+binary)
+	}
+
+	if conn, dialErr := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(b.port)), 400*time.Millisecond); dialErr == nil {
+		_ = conn.Close()
+		if b.ready(ctx, dir) {
+			return nil
+		}
+		return kernel.BadAuthRequest("本机桥端口已被其他服务占用，未修改或结束该服务")
+	}
+
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return kernel.BadAuthRequest("无法创建本机桥目录")
+	}
+	for _, filename := range b.files {
+		payload, err := bundledBridges.ReadFile("bridgeassets/" + b.id + "/" + filename)
+		if err != nil {
+			return kernel.BadAuthRequest("CineLoom 应用内缺少本机桥组件")
+		}
+		path := filepath.Join(dir, filename)
+		if err := writeAtomicBridgeFile(path, payload); err != nil {
+			return kernel.BadAuthRequest("无法安装本机桥")
+		}
+	}
+
+	logFile, err := os.OpenFile(filepath.Join(dir, "service.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return kernel.BadAuthRequest("无法打开本机桥日志文件")
+	}
+	cmd := exec.Command(python, "-u", filepath.Join(dir, "server.py"))
+	cmd.Dir = dir
+	cmd.Env = env
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+	configureProcessGroup(cmd)
+	if err := cmd.Start(); err != nil {
+		_ = logFile.Close()
+		return kernel.BadAuthRequest("无法启动 Windows 本机桥进程：" + err.Error())
+	}
+	_ = logFile.Close()
+	go func() { _ = cmd.Wait() }()
+
+	due := time.Now().Add(8 * time.Second)
+	for time.Now().Before(due) && ctx.Err() == nil {
+		if b.ready(ctx, dir) {
+			return nil
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return kernel.NewAppError(kernel.CodeUnavailable, "Windows 本机桥未在规定时间内就绪，请查看 "+filepath.Join(dir, "service.log"))
 }
