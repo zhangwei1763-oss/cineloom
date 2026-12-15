@@ -1,4 +1,11 @@
+import type { ModelChannel } from "@/stores/use-config-store";
 import { http } from "@/services/api/request";
+
+export function getLocalBridgeCatalog(provider: "codex" | "antigravity", signal: AbortSignal) {
+    return http.post<Required<Pick<ModelChannel, "models" | "modelProfiles">>>(
+        `/local-services/bridge-catalog/${provider}`, {}, { signal, timeout: 85_000 },
+    );
+}
 
 export const LOCAL_SERVICES_STATUS_QUERY_KEY = ["local-services-status"] as const;
 

@@ -76,12 +76,34 @@ function declaredAudioMediaCapability(config: AiConfig, model: string): MediaCap
     return sanitizeMediaCapabilities(profile.mediaCapabilities)?.audio;
 }
 
+export function isLocalIndexTTSChannelModel(config: AiConfig | undefined, model: string): boolean {
+    if (!config?.channels?.length) return false;
+    const channel = resolveModelChannel(config, model);
+    if (!channel) return false;
+    const bareModel = modelOptionName(model);
+    const profile = channelModelProfile(channel, bareModel);
+    if (profile?.protocol === "indextts-local-speech") {
+        return true;
+    }
+    const baseUrl = String(channel.baseUrl || "").trim().toLowerCase();
+    const isLoopback = baseUrl.startsWith("http://127.0.0.1:") || baseUrl.startsWith("http://localhost:");
+    return isLoopback && (channel.id === "local-indextts" || bareModel.toLowerCase() === "indextts-voice-clone");
+}
+
 export function resolvedAudioSpeechProfile(config: AiConfig, model: string): AudioSpeechProfile {
     const channel = config?.channels?.length ? resolveModelChannel(config, model) : undefined;
     const modelProfile = channel ? channelModelProfile(channel, modelOptionName(model)) : undefined;
     const declaredMedia = modelProfile?.mediaCapabilitiesVersion?.trim() ? sanitizeMediaCapabilities(modelProfile.mediaCapabilities)?.audio : undefined;
     const customAudio = modelProfile?.capabilityConfig?.audio;
-    return audioSpeechProfile(model, declaredMedia, customAudio);
+    const profile = audioSpeechProfile(model, declaredMedia, customAudio);
+    // IndexTTS voice IDs come from the workspace library, not the provider preset list.
+    if (channel?.id === "cineloom-voxcpm2") {
+        return { ...profile, localVoiceLibrary: true, showVoice: true, voices: [], defaultVoice: "", showInstructions: false, showPitch: false, showVolume: false, showSpeed: true, speedMin: 0.75, speedMax: 1.5, formats: [{ value: "wav", label: "WAV" }], defaultFormat: "wav" };
+    }
+    if (isLocalIndexTTSChannelModel(config, model)) {
+        return { ...profile, localVoiceLibrary: true, showVoice: true, voices: [], defaultVoice: "" };
+    }
+    return profile;
 }
 
 export function audioModelsSupportReferenceKind(config: AiConfig, kind: "image" | "audio"): boolean {

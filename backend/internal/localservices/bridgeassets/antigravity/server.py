@@ -35,7 +35,7 @@ MAX_BODY = 8 * 1024**2
 MAX_TRANSCRIPT = 420_000
 SAFE_ACP_TRANSCRIPT = 145_000
 SSE_KEEPALIVE = 10
-CATALOG_LINE = re.compile(r"((?:gemini|claude)-[a-z0-9][a-z0-9.-]{1,100})[\t ]+([^\r\n]{1,160})\Z")
+CATALOG_LINE = re.compile(r"([A-Za-z0-9][A-Za-z0-9._:/+-]{0,199})[\t ]+([^\r\n]{1,160})\Z")
 FUNCTION_NAME = re.compile(r"[a-zA-Z0-9_-]{1,64}\Z")
 AGENT = "cineloom-reasoner"
 AGENT_MD = """---
@@ -162,10 +162,13 @@ def cli_env():
 def read_catalog(output):
     items = {}
     for line in output.splitlines():
-        match = CATALOG_LINE.fullmatch(line.strip())
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+        match = CATALOG_LINE.fullmatch(line)
         if match:
             model, name = match.groups()
-            if not model.startswith("gemini-pro-orchestrator"):
+            if ("::" not in model and not model.startswith("gemini-pro-orchestrator")
+                    and model.lower() not in {"model", "id", "name", "warning", "error", "info"}
+                    and ("\t" in line or any(c in model for c in "-_/."))):
                 items[model] = name.strip()
     return items
 
@@ -180,7 +183,8 @@ def models(refresh=False):
             with tempfile.TemporaryDirectory(prefix="agy-catalog-") as cwd:
                 p = subprocess.run([AGY, "models"], stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd,
-                                   env=cli_env(), timeout=25, check=True)
+                                   env=cli_env(), timeout=25, check=True,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             items = read_catalog(p.stdout.decode("utf-8", "replace"))
         except (OSError, subprocess.SubprocessError):
             items = {}
@@ -668,7 +672,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.error(BridgeError(401, "unauthorized", "本机桥需要鉴权。"))
         if self.path == "/health":
-            return self.json_reply(200, {"ok": True, "service": "cineloom-antigravity-bridge", "imageReview": True, "originalVideoReview": True, "agentImages": True, "agentImageHistory": True, "bridgeVersion": 9, "defaultStreamProgress": True, "persistentACP": persistent_enabled(), "transcriptCompaction": True})
+            return self.json_reply(200, {"ok": True, "service": "cineloom-antigravity-bridge", "imageReview": True, "originalVideoReview": True, "agentImages": True, "agentImageHistory": True, "bridgeVersion": 10, "defaultStreamProgress": True, "persistentACP": persistent_enabled(), "transcriptCompaction": True})
         if self.path != "/v1/models":
             return self.error(BridgeError(404, "not_found", "找不到接口。"))
         try:

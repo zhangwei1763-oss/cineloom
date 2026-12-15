@@ -268,11 +268,24 @@ export function mergeFetchedChannelModelProfiles(channel: ModelChannel, catalog:
     });
 }
 
+export function localBridgeProvider(channel: ModelChannel) {
+    const url = channel.baseUrl.replace(/\/+$/, "");
+    if (channel.id === "local-codex" && url === "http://127.0.0.1:18624/v1") return "codex";
+    if (channel.id === "local-antigravity" && url === "http://127.0.0.1:18625/v1") return "antigravity";
+    return undefined;
+}
+
 export function applyFetchedChannelModelCatalog(
     channel: ModelChannel,
-    result: { models: string[]; catalog: ChannelModelCatalogItem[] },
+    result: { models: string[]; catalog: ChannelModelCatalogItem[]; bridgeProfiles?: ModelChannel["modelProfiles"] },
 ): ModelChannel {
     const unique = (models: string[]) => Array.from(new Set(models.map((model) => model.trim()).filter(Boolean)));
+    if (result.bridgeProfiles && localBridgeProvider(channel)) {
+        const models = unique(result.models);
+        const byId = new Map(result.bridgeProfiles.map(profile => [profile.model, profile]));
+        if (!models.length || models.some(id => !byId.has(id))) return channel;
+        return { ...channel, models, modelProfiles: models.map(id => byId.get(id)!) };
+    }
     const profiles = mergeFetchedChannelModelProfiles(channel, result.catalog);
     if (channel.id === "beeftv") return { ...channel, models: unique(result.models), modelProfiles: profiles };
     const existing = new Map((channel.modelProfiles || []).map((profile) => [profile.model, profile]));

@@ -10,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"infinite-canvas/backend/internal/kernel"
@@ -17,9 +18,10 @@ import (
 )
 
 type LocalAntigravityConnectResult struct {
-	Models            []string `json:"models"`
-	ImageReviewModels []string `json:"imageReviewModels"`
-	AlreadyConnected  bool     `json:"alreadyConnected"`
+	ModelProfiles     []map[string]any `json:"modelProfiles,omitempty"`
+	Models            []string         `json:"models"`
+	ImageReviewModels []string         `json:"imageReviewModels"`
+	AlreadyConnected  bool             `json:"alreadyConnected"`
 }
 
 type antigravityCatalogEntry struct {
@@ -28,9 +30,24 @@ type antigravityCatalogEntry struct {
 	InputModalities []string `json:"input_modalities"`
 }
 
-var antigravityModelID = regexp.MustCompile(`^(gemini|claude)-[a-z0-9][a-z0-9.-]{1,100}$`)
+var antigravityModelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}$`)
 
 func (m *Manager) ConnectLocalAntigravity(ctx context.Context) (*LocalAntigravityConnectResult, error) {
+	return m.localAntigravity(ctx, false)
+}
+
+// LocalBridgeCatalog refreshes only the CLI catalog, not the saved workspace or its credentials.
+func (m *Manager) LocalBridgeCatalog(ctx context.Context, provider string) (any, error) {
+	switch provider {
+	case "codex":
+		return m.localCodex(ctx, true)
+	case "antigravity":
+		return m.localAntigravity(ctx, true)
+	default:
+		return nil, kernel.BadAuthRequest("不支持的本机模型渠道")
+	}
+}
+func (m *Manager) localAntigravity(ctx context.Context, preview bool) (*LocalAntigravityConnectResult, error) {
 	if m == nil || m.providerConfig == nil {
 		return nil, kernel.BadAuthRequest("当前工作区模型配置尚未初始化")
 	}
@@ -64,16 +81,19 @@ func (m *Manager) ConnectLocalAntigravity(ctx context.Context) (*LocalAntigravit
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&catalog) != nil {
 		return nil, kernel.NewAppError(kernel.CodeUnavailable, "无法读取 Antigravity 模型列表，请确认已在官方 CLI 登录 Google 账号")
 	}
+	if preview {
+		return antigravityCatalog(catalog.Data)
+	}
 	return m.saveAntigravityChannel(base, key, catalog.Data)
 }
 
-func (m *Manager) saveAntigravityChannel(base, key string, catalog []antigravityCatalogEntry) (*LocalAntigravityConnectResult, error) {
-	const channelID = antigravityChannelID
+func antigravityCatalog(catalog []antigravityCatalogEntry) (*LocalAntigravityConnectResult, error) {
 	result := &LocalAntigravityConnectResult{Models: []string{}, ImageReviewModels: []string{}}
 	profiles := make([]map[string]any, 0, len(catalog))
 	seen := map[string]bool{}
 	for _, row := range catalog {
-		if !antigravityModelID.MatchString(row.ID) || seen[row.ID] {
+		row.ID = strings.TrimSpace(row.ID)
+		if strings.Contains(row.ID, "::") || strings.HasPrefix(row.ID, "gemini-pro-orchestrator") || !antigravityModelID.MatchString(row.ID) || seen[row.ID] {
 			continue
 		}
 		seen[row.ID] = true
@@ -82,7 +102,7 @@ func (m *Manager) saveAntigravityChannel(base, key string, catalog []antigravity
 			name = row.ID
 		}
 		profile := map[string]any{"model": row.ID, "capability": "text", "protocol": "chat-completion", "displayName": "Antigravity · " + name}
-		if row.ID[:7] == "gemini-" {
+		if strings.HasPrefix(row.ID, "gemini-") {
 			if slices.Contains(row.InputModalities, "image") {
 				profile["inputModalities"] = []string{"image"}
 				result.ImageReviewModels = append(result.ImageReviewModels, row.ID)
@@ -94,6 +114,16 @@ func (m *Manager) saveAntigravityChannel(base, key string, catalog []antigravity
 	if len(result.Models) == 0 {
 		return nil, kernel.NewAppError(kernel.CodeUnavailable, "Antigravity 账号未返回可用模型；没有改动当前配置")
 	}
+	result.ModelProfiles = profiles
+	return result, nil
+}
+func (m *Manager) saveAntigravityChannel(base, key string, catalog []antigravityCatalogEntry) (*LocalAntigravityConnectResult, error) {
+	const channelID = antigravityChannelID
+	result, err := antigravityCatalog(catalog)
+	if err != nil {
+		return nil, err
+	}
+	profiles := result.ModelProfiles
 	for attempt := 0; attempt < 2; attempt++ {
 		effective, _, err := m.providerConfig.LoadEffectiveModelConfig()
 		if err != nil {

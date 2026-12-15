@@ -6,7 +6,7 @@ import { ModelEditorModal } from "@/components/model-editor-modal";
 import { ChannelHeadersEditor, validateChannelHeaders } from "@/components/channel-headers-editor";
 import { WorkspaceState } from "@/components/layout/workspace-state";
 import { PageHeader } from "@/components/layout/workspace-page";
-import { applyFetchedChannelModelCatalog } from "@/lib/channel-model-catalog";
+import { applyFetchedChannelModelCatalog, localBridgeProvider } from "@/lib/channel-model-catalog";
 import { cleanChannelBaseUrl, isRawChannelBaseUrl, normalizeChannelBaseUrl } from "@/lib/channel-url";
 import { ensureModelProfilesWithUiDefaults } from "@/lib/model-protocols";
 import { fetchChannelModels } from "@/services/api/image";
@@ -22,7 +22,7 @@ import { MODEL_SERVICE_PRESETS, isListedModelServicePartner, isTopazUpscaleChann
 import { workspaceCapabilities } from "@/services/workspace-mode";
 import { localWorkspaceConfig } from "@/lib/user-session";
 import { getLocalModelConfig } from "@/services/api/workspace";
-import { connectLocalAntigravity, connectLocalCodex, type LocalCodexConnectResult } from "@/services/api/local-services";
+import { getLocalBridgeCatalog, connectLocalAntigravity, connectLocalCodex, type LocalCodexConnectResult } from "@/services/api/local-services";
 import { acceptExternalModelConfig, commitModelConfig, flushModelConfig, getModelConfigPersistenceState, subscribeModelConfigPersistence, withoutModelConfigAutosave, type ModelConfigPersistenceState } from "@/services/model-config-repository";
 import { createChannelCatalogRequests } from "@/services/channel-catalog-requests";
 import { getTransportFailureKind } from "@/services/api/request";
@@ -56,6 +56,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
     const [serviceEditor, setServiceEditor] = useState<ModelChannel | null | undefined>(undefined);
     const [pluginServiceIds, setPluginServiceIds] = useState<ReadonlySet<string>>(() => new Set());
     const { connection: beefConnection, busy: beefBusy, catalogSyncFailed, connect, cancel, disconnect, retryCatalog, openAccount, noteCatalogConfigRevision } = useBeefTVConnection();
+    const syncTimer = useRef<number | undefined>(undefined);
     const requests = useRef(createChannelCatalogRequests());
     const deleting = useRef(new Set<string>());
     const [deleteFailures, setDeleteFailures] = useState<Record<string, string>>({});
@@ -152,6 +153,9 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
 
     const connectBridge = async (provider: "codex" | "antigravity") => {
         if (connectingBridge) return;
+        window.clearTimeout(syncTimer.current);
+        cancelCatalog("local-codex");
+        cancelCatalog("local-antigravity");
         setConnectingBridge(provider);
         try {
             await flushModelConfig();
@@ -213,7 +217,24 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
         setLoadingChannelIds((items) => (loading ? Array.from(new Set([...items, id])) : items.filter((item) => item !== id)));
     };
 
-    const refreshChannelModels = async (channel: ModelChannel) => {
+    const readCatalog = async (channel: ModelChannel, signal: AbortSignal) => {
+        const provider = localMode && localBridgeProvider(channel);
+        if (!provider) return fetchChannelModels(channel, true, signal);
+        const { models, modelProfiles } = await getLocalBridgeCatalog(provider, signal);
+        return { models, catalog: [], bridgeProfiles: modelProfiles };
+    };
+
+    useEffect(() => {
+        if (!localMode) return;
+        syncTimer.current = window.setTimeout(() => {
+            for (const channel of useConfigStore.getState().config.channels) {
+                if (channel.enabled !== false && localBridgeProvider(channel)) void refreshChannelModels(channel, true);
+            }
+        }, 300);
+        return () => window.clearTimeout(syncTimer.current);
+    }, [localMode]);
+
+    const refreshChannelModels = async (channel: ModelChannel, automatic = false) => {
         if (isTopazUpscaleChannel(channel)) return;
         const connectionError = channelConnectionError(channel, isBuiltinBeefTVChannel(channel) ? beefConnection : null);
         if (connectionError) {
@@ -223,7 +244,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
         setChannelLoading(channel.id, true);
         const request = requests.current.start(channel.id);
         try {
-            const result = await fetchChannelModels(channel, true, request.signal);
+            const result = await readCatalog(channel, request.signal);
             if (!requests.current.current(channel.id, request)) return;
             if (!result.models.length) {
                 message.warning(`${channel.name || "当前渠道"}未返回模型，已保留现有手工模型`);
@@ -232,6 +253,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
             const latestConfig = useConfigStore.getState().config;
             const latestChannel = latestConfig.channels.find((item) => item.id === channel.id);
             if (!latestChannel) return;
+            if (automatic && (latestChannel.enabled === false || JSON.stringify(latestChannel) !== JSON.stringify(channel))) return;
             if (channelConnectionSignature(latestChannel) !== channelConnectionSignature(channel)) {
                 message.warning(`${latestChannel.name || "当前渠道"}的连接配置已改变，已忽略旧的拉取结果`);
                 return;
@@ -249,15 +271,20 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
                 acceptExternalModelConfig(nextConfig, server.revision);
                 noteCatalogConfigRevision(server.revision);
             } else {
+                const updated = applyFetchedChannelModelCatalog(latestChannel, result);
+                if (automatic && JSON.stringify(updated) === JSON.stringify(latestChannel)) return;
                 updateChannels(
-                    latestConfig.channels.map((item) => (item.id === channel.id ? applyFetchedChannelModelCatalog(item, result) : item)),
+                    latestConfig.channels.map((item) => (item.id === channel.id ? updated : item)),
                     latestConfig,
                 );
                 await flushModelConfig();
             }
-            message.success(`${latestChannel.name || "当前渠道"}模型列表已更新`);
+            if (!automatic) message.success(`${latestChannel.name || "当前渠道"}模型列表已更新`);
         } catch (error) {
-            if (requests.current.current(channel.id, request)) message.error(channelModelFetchErrorMessage(error));
+            if (requests.current.current(channel.id, request)) {
+                if (automatic) message.warning(`${channel.name} 自动同步失败，已保留原列表：${channelModelFetchErrorMessage(error)}`);
+                else message.error(channelModelFetchErrorMessage(error));
+            }
         } finally {
             if (requests.current.current(channel.id, request)) setChannelLoading(channel.id, false);
             requests.current.finish(channel.id, request);
@@ -281,7 +308,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
                     const request = requests.current.start(channel.id);
                     batch.set(channel.id, request);
                     try {
-                        const result = await fetchChannelModels(channel, true, request.signal);
+                        const result = await readCatalog(channel, request.signal);
                         if (!requests.current.current(channel.id, request)) return { channel, result: { models: [], catalog: [] }, error: "", cancelled: true };
                         return { channel, result, error: "" };
                     } catch (error) {
@@ -372,8 +399,8 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
                         onClick={() => void connectBridge("codex")}>一键接入本机 Codex</Button>
                     <Button icon={<Terminal className="size-4" />} loading={connectingBridge === "antigravity"}
                         disabled={connectingBridge !== null || persistence.status === "saving"}
-                        onClick={() => void connectBridge("antigravity")}>一键接入本机 Gemini</Button>
-                    <span className="text-xs text-foreground/60">使用本机已登录账号。「默认多模态模型」选本机 Codex 时，审片会向官方视频插件上传所选 MP4，在同一会话中按需分析画面和声音；选 Antigravity Gemini 时读取带音轨原片。</span>
+                        onClick={() => void connectBridge("antigravity")}>一键接入本机 Antigravity</Button>
+                    <span className="text-xs text-foreground/60">使用本机已登录账号。打开此页时自动同步已启用的本机渠道模型，读取失败保留原列表。「默认多模态模型」选本机 Codex 时，审片会向官方视频插件上传所选 MP4，在同一会话中按需分析画面和声音；选 Antigravity Gemini 时读取带音轨原片。</span>
                 </div>
             ) : null}
             {partnerSyncWarning ? <Alert className="mb-3" type="warning" showIcon title={partnerSyncWarning} /> : null}

@@ -30,10 +30,10 @@ type bridgeDefinition struct {
 }
 
 var codexBridge = bridgeDefinition{
-	"codex", "local.beeftv.codex-bridge", "BeefTV-Codex-Bridge", "codex-bridge", 18624, 5, []string{"video_review.py", "server.py", "models.py", "response.json"},
+	"codex", "local.beeftv.codex-bridge", "BeefTV-Codex-Bridge", "codex-bridge", 18624, 6, []string{"video_review.py", "server.py", "models.py", "response.json"},
 }
 var antigravityBridge = bridgeDefinition{
-	"antigravity", "local.cineloom.antigravity-bridge", "CineLoom-Antigravity-Bridge", "cineloom-antigravity-bridge", 18625, 8, []string{"acp_pool.py", "visual_review.py", "original_video.py", "server.py"},
+	"antigravity", "local.cineloom.antigravity-bridge", "CineLoom-Antigravity-Bridge", "cineloom-antigravity-bridge", 18625, 10, []string{"acp_pool.py", "visual_review.py", "original_video.py", "server.py"},
 }
 
 func (b bridgeDefinition) baseURL() string {
@@ -119,7 +119,7 @@ func lookPathAny(names ...string) string {
 }
 
 func codexExecutableWindows(home string) string {
-	candidates := []string{strings.TrimSpace(os.Getenv("BEEFTV_CODEX_BIN"))}
+	candidates := []string{strings.TrimSpace(os.Getenv("BEEFTV_CODEX_BIN")), lookPathAny("codex")}
 	if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
 		candidates = append(candidates, filepath.Join(appData, "npm", "codex.cmd"), filepath.Join(appData, "npm", "codex.exe"))
 	}
@@ -136,7 +136,7 @@ func codexExecutableWindows(home string) string {
 }
 
 func antigravityExecutableWindows(home string) string {
-	candidates := []string{strings.TrimSpace(os.Getenv("CINELOOM_AGY_BIN"))}
+	candidates := []string{strings.TrimSpace(os.Getenv("CINELOOM_AGY_BIN")), lookPathAny("agy")}
 	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
 		candidates = append(candidates,
 			filepath.Join(localApp, "Programs", "antigravity", "bin", "agy.exe"),
@@ -329,7 +329,7 @@ func (b bridgeDefinition) ensureWindows(ctx context.Context, home, dir string) e
 		return kernel.BadAuthRequest("未找到 Python 3。请先安装 Python 3.10+（或先在「本地服务与音色」一键安装 Muse2API/IndexTTS2 环境）后重试")
 	}
 	env := append([]string{}, os.Environ()...)
-	env = append(env, "CINELOOM_BRIDGE_STATE_DIR="+dir)
+	env = append(env, "CINELOOM_BRIDGE_STATE_DIR="+dir, "PYTHONUTF8=1")
 	if b.id == "antigravity" {
 		binary := antigravityExecutableWindows(home)
 		if binary == "" {
@@ -348,6 +348,11 @@ func (b bridgeDefinition) ensureWindows(ctx context.Context, home, dir string) e
 		_ = conn.Close()
 		if b.ready(ctx, dir) {
 			return nil
+		}
+		legacy := b
+		legacy.version = 0
+		if legacy.ready(ctx, dir) {
+			return kernel.BadAuthRequest("检测到旧版本 " + b.id + " 桥仍在运行，请重启 Windows 后重新接入以加载新模型目录")
 		}
 		return kernel.BadAuthRequest("本机桥端口已被其他服务占用，未修改或结束该服务")
 	}

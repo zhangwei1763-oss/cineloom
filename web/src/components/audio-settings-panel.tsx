@@ -20,7 +20,6 @@ import { resolvedAudioSpeechProfile } from "@/lib/model-selection";
 import { getPlayingAudioVoiceId, previewAudioVoice, stopAudioVoicePreview } from "@/lib/voice-preview-player";
 import {
     fetchLocalTTSVoiceBlob,
-    isLocalIndexTTSChannelModel,
     listLocalTTSVoices,
     LOCAL_TTS_VOICES_QUERY_KEY,
 } from "@/services/api/local-tts";
@@ -48,7 +47,7 @@ export function AudioSettingsPanel({
     const { message } = App.useApp();
     const model = config.model || config.audioModel;
     const profile = resolvedAudioSpeechProfile(config, model);
-    const isLocalTTS = isLocalIndexTTSChannelModel(config, model);
+    const isLocalTTS = Boolean(profile.localVoiceLibrary);
 
     const localVoicesQuery = useQuery({
         queryKey: LOCAL_TTS_VOICES_QUERY_KEY,
@@ -57,17 +56,19 @@ export function AudioSettingsPanel({
         staleTime: 5_000,
     });
     const localVoices = localVoicesQuery.data?.voices ?? [];
+    const cloudVoice = isLocalTTS && model.includes("voxcpm2-");
+    const precise = cloudVoice && model.endsWith("precise");
 
     const effectiveVoices = isLocalTTS
-        ? localVoices.map((item) => ({ value: item.id, label: item.name }))
+        ? localVoices.map((item) => ({ value: item.id, label: !cloudVoice ? item.name : item.name + (!item.cloudDigest ? " · 未授权" : precise && !item.promptText ? " · 缺原文" : "") }))
         : profile.voices;
 
     const rawVoice = String(config.audioVoice || "").trim();
     const voice = isLocalTTS
-        ? rawVoice || (localVoices[0]?.id ?? "")
+        ? rawVoice
         : normalizeAudioVoiceValue(config.audioVoice, model, profile);
     const localVoiceExists = isLocalTTS && Boolean(voice) && localVoices.some((item) => item.id === voice);
-    const localVoiceDeleted = isLocalTTS && !localVoicesQuery.isLoading && Boolean(rawVoice) && !localVoiceExists;
+    const needsLocalVoice = isLocalTTS && localVoicesQuery.isSuccess && localVoices.length > 0 && !localVoiceExists;
 
     const format = normalizeAudioFormatValue(config.audioFormat, model, profile);
     const speed = normalizeAudioSpeedValue(config.audioSpeed, model, profile);
@@ -101,8 +102,9 @@ export function AudioSettingsPanel({
 
     return (
         <ImageSettingsTheme theme={theme}>
-            <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
+            <div data-local-voice-library-open={libraryOpen || undefined} className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
                 {showTitle ? <div className="text-lg font-semibold">音频设置</div> : null}
+                {cloudVoice && <p className="text-xs">VoxCPM2 云端配音：请先在音色库授权。{model.endsWith("precise") ? "精准模式需核对参考原文。" : "快速模式仅发送参考音频和文案。"}</p>}
                 {profile.showVoice || isLocalTTS ? (
                     <SettingGroup
                         title={isLocalTTS ? "本地参考音色" : "音色"}
@@ -116,7 +118,7 @@ export function AudioSettingsPanel({
                                         className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs transition hover:opacity-80"
                                         style={{ borderColor: theme.node.stroke, color: theme.node.text }}
                                         onMouseDown={(event) => event.stopPropagation()}
-                                        onClick={() => setLibraryOpen(true)}
+                                        onClick={() => { stopAudioVoicePreview(); setLibraryOpen(true); }}
                                     >
                                         <FolderPlus className="size-3.5" aria-hidden="true" />
                                         <span>音色库</span>
@@ -138,13 +140,13 @@ export function AudioSettingsPanel({
                             </div>
                         }
                     >
-                        {isLocalTTS && localVoiceDeleted ? (
+                        {needsLocalVoice ? (
                             <div
                                 className="rounded-xl border px-3 py-2 text-xs"
                                 style={{ borderColor: theme.node.stroke, color: theme.node.muted }}
                                 role="alert"
                             >
-                                当前节点引用的音色已删除，请在下方重新选择或打开音色库导入。
+                                请在下方选择本地音色，选中后即可试听原声。
                             </div>
                         ) : null}
                         {isLocalTTS && !localVoicesQuery.isLoading && effectiveVoices.length === 0 ? (
@@ -153,15 +155,15 @@ export function AudioSettingsPanel({
                                 className="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed text-xs transition hover:opacity-85"
                                 style={{ borderColor: theme.node.stroke, color: theme.node.text }}
                                 onMouseDown={(event) => event.stopPropagation()}
-                                onClick={() => setLibraryOpen(true)}
+                                onClick={() => { stopAudioVoicePreview(); setLibraryOpen(true); }}
                             >
                                 <FolderPlus className="size-3.5" aria-hidden="true" />
-                                <span>暂无本地参考音色，点击导入（5–15 秒独白）</span>
+                                <span>暂无本地参考音色，点击导入（{cloudVoice ? "3–10" : "5–15"} 秒独白）</span>
                             </button>
                         ) : (
                             <div className="grid grid-cols-3 gap-2.5">
                                 {effectiveVoices.map((item) => (
-                                    <OptionPill key={item.value} selected={voice === item.value} theme={theme} onClick={() => onConfigChange("audioVoice", item.value)}>
+                                    <OptionPill key={item.value} selected={voice === item.value} theme={theme} onClick={() => { stopAudioVoicePreview(); onConfigChange("audioVoice", item.value); }}>
                                         <span className="block truncate" title={item.label}>{item.label}</span>
                                     </OptionPill>
                                 ))}
@@ -250,8 +252,9 @@ function OptionPill({ selected, theme, onClick, children }: { selected: boolean;
     return (
         <button
             type="button"
-            className="h-9 cursor-pointer rounded-full border px-2 text-sm transition hover:opacity-80"
-            style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
+            aria-pressed={selected}
+            className="min-w-0 h-9 cursor-pointer rounded-full border px-2 text-sm transition hover:opacity-80"
+            style={{ background: selected ? theme.toolbar.activeBg : "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={onClick}
         >

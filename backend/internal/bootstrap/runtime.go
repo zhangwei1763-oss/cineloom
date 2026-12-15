@@ -168,6 +168,25 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 		return nil, configErr
 	}
 	localTTSStore, localTTSErr := localtts.New(localtts.Options{
+		VoxEnabled: func() bool {
+			body, err := svc.ReadLocalModelConfig()
+			var config struct {
+				Channels []struct {
+					ID      string
+					Enabled *bool
+					BaseURL string
+				}
+			}
+			if err != nil || json.Unmarshal(body, &config) != nil {
+				return false
+			}
+			for _, ch := range config.Channels {
+				if ch.ID == "cineloom-voxcpm2" && (ch.Enabled == nil || *ch.Enabled) && strings.TrimRight(ch.BaseURL, "/") == localtts.VoxBaseURL {
+					return true
+				}
+			}
+			return false
+		},
 		DataDir:         cfg.DataDir,
 		LegacyVoicesDir: localtts.DefaultLegacyVoicesDir(),
 	})
@@ -176,6 +195,7 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 	}
 	var localVoicesDir string
 	if localTTSStore != nil {
+		svc.Vox = localTTSStore
 		localVoicesDir = localTTSStore.VoicesDir()
 	}
 	localSvcMgr := localservices.New(localservices.Options{

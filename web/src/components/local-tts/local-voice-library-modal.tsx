@@ -1,3 +1,4 @@
+import { VoxPermission } from "./vox-settings";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Popconfirm } from "antd";
 import { Check, Pencil, Plus, Square, Trash2, Upload, Volume2, X } from "lucide-react";
@@ -147,7 +148,8 @@ export function LocalVoiceLibraryModal({ open, onClose, selectedVoiceId, onSelec
     return (
         <AppModal
             open={open}
-            title="本地 IndexTTS2 音色库"
+            zIndex={1200}
+            title="本地 IndexTTS2 音色库 · VoxCPM2"
             width="min(680px, calc(100vw - 32px))"
             footer={null}
             onCancel={onClose}
@@ -163,7 +165,7 @@ export function LocalVoiceLibraryModal({ open, onClose, selectedVoiceId, onSelec
                             导入新参考音色
                         </h3>
                         <span className="text-xs" style={{ color: "var(--user-ink-muted)" }}>
-                            仅导入本人或已获授权的 5–15 秒清晰独白
+                            仅导入本人或已获授权的 清晰独白（云端 3–10 秒）
                         </span>
                     </div>
                     <div className="flex flex-col gap-2.5 sm:flex-row">
@@ -279,6 +281,7 @@ export function LocalVoiceLibraryModal({ open, onClose, selectedVoiceId, onSelec
                                                         <span>时长 {formatDuration(voice.durationMs)}</span>
                                                         <span>{formatSize(voice.sizeBytes)}</span>
                                                     </div>
+                                                    <VoxPermission voice={voice} />
                                                 </>
                                             )}
                                         </div>

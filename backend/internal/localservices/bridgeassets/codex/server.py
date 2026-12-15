@@ -2,7 +2,7 @@
 import base64, hmac, json, os, re, secrets, signal, subprocess, tempfile, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from models import model_catalog, models, CODEX
+from models import model_catalog, provider_catalog, CODEX
 
 PORT = 18624
 MAX_REQUEST_BYTES = 32 * 1024 * 1024
@@ -165,7 +165,7 @@ class H(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(401, {'error': 'unauthorized'})
         if self.path == '/health':
-            return self.reply(200, {'ok': True, 'service': 'codex-bridge', 'bridgeVersion': 5, 'port': PORT})
+            return self.reply(200, {'ok': True, 'service': 'codex-bridge', 'bridgeVersion': 6, 'port': PORT})
         if self.path != '/v1/models':
             return self.reply(404, {})
         try:
@@ -205,7 +205,8 @@ class H(BaseHTTPRequestHandler):
             return self.reply(413, {'error': 'request too large'})
         d = json.loads(self.rfile.read(n))
         model = d['model']
-        if model not in models():
+        provider, catalog, gateway_env = provider_catalog()
+        if model not in {row["id"] for row in catalog}:
             return self.reply(400, {'error': 'model is not in local Codex catalog'})
         tools = d.get('tools') or []
         names = {x['function']['name'] for x in tools}
@@ -225,7 +226,13 @@ class H(BaseHTTPRequestHandler):
             cmd = [
                 CODEX,
                 'exec',
-                '--ignore-user-config',
+                # Keep the stock bridge isolated. Custom providers need the
+                # CLI's own configuration, not copied credentials.
+                *(['--ignore-user-config'] if provider in (None, 'openai') else [
+                    '-c', 'model_provider=' + json.dumps(provider),
+                    '--disable', 'hooks', '--disable', 'plugins',
+                    '-c', 'mcp_servers={}', '--ignore-rules',
+                ]),
                 '--skip-git-repo-check',
                 '--ephemeral',
                 '--sandbox',
@@ -238,8 +245,7 @@ class H(BaseHTTPRequestHandler):
                 'image_generation',
                 '-c',
                 'web_search="disabled"',
-                '-c',
-                'model_reasoning_effort="low"',
+                *(['-c', 'model_reasoning_effort="low"'] if provider in (None, 'openai') else []),
             ]
             for img_path in image_paths:
                 cmd.extend(['--image', img_path])
@@ -255,8 +261,10 @@ class H(BaseHTTPRequestHandler):
             env = {
                 k: v
                 for k, v in os.environ.items()
-                if k in ('PATH', 'HOME', 'USER', 'LANG', 'TMPDIR', 'CODEX_HOME', 'HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY')
+                if k in ('PATH', 'HOME', 'USER', 'LANG', 'TMPDIR', 'SYSTEMROOT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'COMSPEC', 'TEMP', 'TMP', 'PATHEXT', 'CODEX_HOME', 'HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY')
             }
+            if gateway_env:
+                env[gateway_env] = os.environ[gateway_env]
             with tempfile.TemporaryFile() as diagnostic:
                 p = subprocess.Popen(
                     cmd,
@@ -265,12 +273,13 @@ class H(BaseHTTPRequestHandler):
                     stderr=diagnostic,
                     cwd=tmp,
                     env=env,
-                    start_new_session=True,
+                    start_new_session=os.name != "nt",
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 try:
                     p.communicate((instructions + transcript).encode(), timeout=180)
                 except subprocess.TimeoutExpired:
-                    os.killpg(p.pid, signal.SIGKILL)
+                    p.kill() if os.name == "nt" else os.killpg(p.pid, signal.SIGKILL)
                     p.wait()
                     raise
                 if p.returncode:
@@ -279,7 +288,7 @@ class H(BaseHTTPRequestHandler):
                     tail = [ln[:240] for ln in lines[-6:]]
                     print('Codex exit', p.returncode, f'images={len(image_paths)}', f'chars={len(transcript)}', tail, flush=True)
                     raise RuntimeError('Codex exit')
-            answer = json.loads(Path(tmp, 'reply').read_text())
+            answer = json.loads(Path(tmp, 'reply').read_text(encoding='utf-8'))
         calls = []
         for c in answer['calls']:
             if c['name'] not in names or not isinstance(json.loads(c['arguments']), dict):

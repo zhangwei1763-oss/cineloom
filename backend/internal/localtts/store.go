@@ -42,13 +42,16 @@ var (
 )
 
 type Voice struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	FileName   string `json:"fileName,omitempty"`
-	DurationMs int64  `json:"durationMs"`
-	SizeBytes  int64  `json:"sizeBytes"`
-	CreatedAt  string `json:"createdAt"`
-	PreviewURL string `json:"previewUrl"`
+	PromptText   string `json:"promptText,omitempty"`
+	CloudDigest  string `json:"cloudDigest,omitempty"`
+	CloudRevoked bool   `json:"cloudRevoked,omitempty"`
+	ID           string `json:"id"`
+	Name        string `json:"name"`
+	FileName    string `json:"fileName,omitempty"`
+	DurationMs  int64  `json:"durationMs"`
+	SizeBytes   int64  `json:"sizeBytes"`
+	CreatedAt   string `json:"createdAt"`
+	PreviewURL  string `json:"previewUrl"`
 }
 
 type metadataDocument struct {
@@ -60,12 +63,14 @@ type metadataDocument struct {
 type TranscodeFunc func(ctx context.Context, srcPath, dstPath string) (durationMs int64, err error)
 
 type Options struct {
+	VoxEnabled      func() bool
 	DataDir         string
 	LegacyVoicesDir string
 	Transcode       TranscodeFunc
 }
 
 type Store struct {
+	voxEnabled      func() bool
 	mu              sync.Mutex
 	dir             string
 	legacyVoicesDir string
@@ -95,6 +100,7 @@ func New(opts Options) (*Store, error) {
 		transcode = transcodeWithFFmpeg
 	}
 	s := &Store{
+		voxEnabled:      opts.VoxEnabled,
 		dir:             dir,
 		legacyVoicesDir: strings.TrimSpace(opts.LegacyVoicesDir),
 		transcode:       transcode,
@@ -461,6 +467,12 @@ func (s *Store) loadAndReconcileLocked() ([]Voice, error) {
 			item.CreatedAt = info.ModTime().UTC().Format(time.RFC3339)
 			dirty = true
 		}
+		if !item.CloudRevoked && item.CloudDigest == "" {
+			if refBytes, refErr := s.voxRef(item.ID); refErr == nil {
+				item.CloudDigest = digest(refBytes)
+				dirty = true
+			}
+		}
 		result = append(result, item)
 	}
 
@@ -468,7 +480,7 @@ func (s *Store) loadAndReconcileLocked() ([]Voice, error) {
 		if seen[id] {
 			continue
 		}
-		result = append(result, Voice{
+		v := Voice{
 			ID:         id,
 			Name:       id,
 			FileName:   id + ".wav",
@@ -476,7 +488,11 @@ func (s *Store) loadAndReconcileLocked() ([]Voice, error) {
 			SizeBytes:  info.Size(),
 			CreatedAt:  info.ModTime().UTC().Format(time.RFC3339),
 			PreviewURL: previewPathFor(id),
-		})
+		}
+		if refBytes, refErr := s.voxRef(id); refErr == nil {
+			v.CloudDigest = digest(refBytes)
+		}
+		result = append(result, v)
 		dirty = true
 	}
 
