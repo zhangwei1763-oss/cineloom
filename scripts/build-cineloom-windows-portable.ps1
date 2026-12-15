@@ -101,8 +101,32 @@ try {
 }
 
 Write-Host "[5/7] Packaging agent-host (windows/amd64 Node runtime + bundled plugins)..." -ForegroundColor Cyan
+$packageAgentHostScript = Join-Path $repoRoot "scripts\package-agent-host.mjs"
+if ([string]::IsNullOrWhiteSpace($env:BEEFTV_NODE_RUNTIME)) {
+    $scriptText = Get-Content -LiteralPath $packageAgentHostScript -Raw
+    $verMatch = [regex]::Match($scriptText, "NODE_VERSION\s*=\s*'([^']+)'")
+    $nodeVersion = if ($verMatch.Success) { $verMatch.Groups[1].Value } else { "24.22.1" }
+    $nodeCacheRoot = Join-Path ([IO.Path]::GetTempPath()) "cineloom-node-runtime"
+    $nodeDir = Join-Path $nodeCacheRoot "node-v$nodeVersion-win-x64"
+    if (-not (Test-Path -LiteralPath (Join-Path $nodeDir "node.exe") -PathType Leaf)) {
+        New-Item -ItemType Directory -Force -Path $nodeCacheRoot | Out-Null
+        $nodeZip = Join-Path $nodeCacheRoot "node-v$nodeVersion-win-x64.zip"
+        $nodeUrl = "https://nodejs.org/dist/v$nodeVersion/node-v$nodeVersion-win-x64.zip"
+        Write-Host "Downloading bundled Node.js v$nodeVersion ($nodeUrl)..."
+        $prevProgress = $ProgressPreference
+        $ProgressPreference = "SilentlyContinue"
+        try {
+            Invoke-WebRequest -Uri $nodeUrl -OutFile $nodeZip -UseBasicParsing
+            Expand-Archive -LiteralPath $nodeZip -DestinationPath $nodeCacheRoot -Force
+        } finally {
+            $ProgressPreference = $prevProgress
+            if (Test-Path -LiteralPath $nodeZip) { Remove-Item -LiteralPath $nodeZip -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    $env:BEEFTV_NODE_RUNTIME = $nodeDir
+}
 $agentHostDest = Join-Path $OutputDir "agent-host"
-& bun (Join-Path $repoRoot "scripts\package-agent-host.mjs") "windows/amd64" $agentHostDest
+& bun $packageAgentHostScript "windows/amd64" $agentHostDest
 if ($LASTEXITCODE -ne 0) { throw "package-agent-host.mjs failed" }
 
 $bundledManifest = Join-Path $repoRoot "plugin-packages\bundled-plugin-dirs.txt"
