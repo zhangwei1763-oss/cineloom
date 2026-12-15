@@ -218,6 +218,13 @@ class MuseGenerationError(RuntimeError):
     pass
 
 
+class VideoDeliveryError(MuseGenerationError):
+    """Only retry retrieval, never submit a new generation for this attempt."""
+    def __init__(self, stage, message):
+        super().__init__(message)
+        self.stage = stage
+
+
 class MuseProxyError(MuseGenerationError):
     """The account's configured proxy failed; this is not Cookie invalidation."""
 
@@ -1136,7 +1143,8 @@ class MuseEngine:
         "  if(el.closest('form, [class*=chat-user-bubble], [class*=\"group/msg\"]')) return;"
         "  var v = el.querySelector('video') || (el.tagName === 'VIDEO' ? el : null);"
         "  var img = el.querySelector('img') || (el.tagName === 'IMG' ? el : null);"
-        "  var isVid = (tid || '').includes('video') || !!v;"
+        "  var wrap = el.querySelector('[data-hatch-video-wrapper]');"
+        "  var isVid = !!wrap || (tid || '').includes('video') || !!v;"
         "  var vSrc = mediaSrc(v);"
         "  var iSrc = mediaSrc(img);"
         "  var primary = isVid ? (vSrc ? v : (img || v)) : (iSrc ? img : (v || img));"
@@ -1146,6 +1154,7 @@ class MuseEngine:
         "    list.push({"
         "      tid: tid || el.getAttribute('data-testid') || (isVid ? 'video' : 'image'),"
         "      hasVideo: !!v,"
+        "      videoWrapper: !!wrap,"
         "      hasImg: !!img,"
         "      src: src,"
         "      vSrc: vSrc,"
@@ -1457,6 +1466,10 @@ class MuseEngine:
                     matching2 = self._match_attachments(atts2, expect, baseline_sources)
                     if matching2:
                         return matching2[-1][0]
+                    if hasattr(self, "_resolve_poster"):
+                        found = self._resolve_poster(atts2, baseline_sources, 5)
+                        if found:
+                            return found
                     if hasattr(self, "_open_video_viewer_src"):
                         try:
                             viewer_att = self._open_video_viewer_src(baseline_sources)
@@ -1503,6 +1516,8 @@ class MuseEngine:
         pending_card = False
         pending_card_ticks = 0
         last_viewer_probe_at = 0.0
+        next_poster = 0
+        final_scan = False
         previous_state = None
         last_activity = t_start
         progress_sent = 0
@@ -1529,6 +1544,15 @@ class MuseEngine:
                     stable_src, stable_n = check_src, 0
                 if stable_n >= 1:
                     return att
+            if expect == "video" and time.time() >= next_poster and hasattr(self, "_resolve_poster"):
+                poster = any((a.get("videoWrapper") or "video" in (a.get("tid") or "").lower())
+                             and a.get("src") and a["src"] not in baseline_sources for a in atts)
+                if poster:
+                    ever_seen_video_card = True
+                    resolved = self._resolve_poster(atts, baseline_sources, min(12, deadline - time.time()), stop_event)
+                    if resolved:
+                        return resolved
+                    next_poster = time.time() + 15
             elapsed = time.time() - t_start
             cur_cnt = base_agent_cnt
             cur_txt = ""
@@ -1565,7 +1589,7 @@ class MuseEngine:
             att_card_cnt = int(st.get("attCardCnt") or 0)
             video_card_cnt = int(st.get("videoCardCnt") or 0)
             has_cover_video_card = (expect == "video") and any(
-                "video" in (a.get("tid") or "").lower()
+                (a.get("videoWrapper") or "video" in (a.get("tid") or "").lower())
                 and (a.get("src") or "") not in baseline_sources
                 for a in atts
             )
@@ -1574,8 +1598,29 @@ class MuseEngine:
             )
             if has_new_video_card:
                 ever_seen_video_card = True
+            if expect == "video" and (cur_cnt > base_agent_cnt or has_new_video_card):
+                thread_path = st.get("path") or ""
+                if (getattr(on_progress, "checkpoint", None)
+                        and re.fullmatch(r"/thread/(?!new$)[A-Za-z0-9_-]{1,160}", thread_path)
+                        and (st.get("href") or "").startswith("https://muse.ai/")):
+                    on_progress.checkpoint(thread_path, None)
             has_pending_card = (att_card_cnt > base_att_cnt) or has_new_video_card
             pending_card = has_pending_card and not matching_atts and not has_stop
+            if expect == "video" and hasattr(self, "_ensure_local"):
+                diag = getattr(self._ensure_local(), "video_diag", None)
+                if diag is not None:
+                    diag.update(card_count=video_card_cnt, attachment_count=att_card_cnt,
+                                poster=any(bool(a.get("videoWrapper")) for a in atts),
+                                card=ever_seen_video_card, generating=has_stop,
+                                reply=cur_cnt > base_agent_cnt, elapsed=int(elapsed))
+                if not final_scan and deadline - time.time() <= min(25, timeout * 0.25) and elapsed > 3:
+                    final_scan = True
+                    if diag is not None:
+                        diag["final_scan"] = True
+                    scanned = self._scan_thread_for_media(expect, baseline_sources, base_video_card_cnt)
+                    if scanned:
+                        return scanned
+                    next_poster = 0
             path = st.get("path") or ""
             seen_stop = seen_stop or has_stop
             state = (cur_cnt, cur_txt, len(atts), att_card_cnt, video_card_cnt, has_stop, path)
@@ -1638,6 +1683,8 @@ class MuseEngine:
                 milestone = 25 if seen_stop else 20
                 if cur_cnt > base_agent_cnt:
                     milestone = 40
+                if ever_seen_video_card:
+                    milestone = 65
                 if milestone > progress_sent:
                     try:
                         on_progress(milestone)
@@ -1647,7 +1694,7 @@ class MuseEngine:
 
             # COOL AI 2026-11-08：发出 25 秒后模型毫无回复、输入框里还留着附件 / 文字 = 这条消息没发出去。
             # 补点一次发送；60 秒仍没发出就报错，交给外层换号重试（以前要干等到总超时 10 分钟）。
-            if elapsed > 25.0 and cur_cnt == base_agent_cnt:
+            if expect != "video" and elapsed > 25.0 and cur_cnt == base_agent_cnt and not ever_seen_video_card:
                 unsent = self._composer_unsent()
                 if unsent and not resent:
                     resent = True
@@ -1659,7 +1706,7 @@ class MuseEngine:
             if re.search(r"额度不足|积分不足|out of credits|达到上限|token limit", tail, re.I):
                 raise MuseGenerationError("账号额度不足")
             # A Stop button is also shown for messages never acknowledged by the gateway.
-            if elapsed > 30.0 and cur_cnt == base_agent_cnt and re.search(
+            if elapsed > 30.0 and cur_cnt == base_agent_cnt and not ever_seen_video_card and re.search(
                     r"Still sending|Delivery not confirmed|正在发送|未确认送达", tail, re.I):
                 raise MuseGenerationError(
                     "提示词未成功送达后端（Still sending / Delivery not confirmed），终止等待并重试")
@@ -1667,7 +1714,7 @@ class MuseEngine:
             refusal_source = cur_txt if cur_cnt > base_agent_cnt else (
                 tail if seen_stop and not has_stop and elapsed > 20.0 else "")
             refusal = self._media_refusal_text(refusal_source, expect)
-            if refusal and not has_stop and len(atts) <= base_att_cnt:
+            if refusal and not has_stop and not ever_seen_video_card and len(atts) <= base_att_cnt:
                 if refusal == refusal_last:
                     refusal_stable += 1
                 else:
@@ -1677,7 +1724,7 @@ class MuseEngine:
             else:
                 refusal_last, refusal_stable = "", 0
 
-            if cur_cnt > base_agent_cnt and cur_txt and not has_stop and len(atts) <= base_att_cnt and not has_pending_card:
+            if cur_cnt > base_agent_cnt and cur_txt and not has_stop and len(atts) <= base_att_cnt and not has_pending_card and not ever_seen_video_card:
                 # 合并本轮全部助手气泡（防止模型在发出视频后再发多条「复查/重做建议」气泡，
                 # 仅看最后一条气泡时被误判成无媒体的文本拒绝）。
                 combined_txt = all_txt or cur_txt
@@ -1702,7 +1749,7 @@ class MuseEngine:
                         if self._media_service_busy(combined_txt):
                             raise MuseServiceBusyError(
                                 f"Muse 媒体服务暂时不可用（上游过载/503），本次未生成媒体: {clean}")
-                        if hasattr(self, "_debug_dump"):
+                        if expect != "video" and hasattr(self, "_debug_dump"):
                             self._debug_dump("refusal")
                         raise MuseModelRefusalError(
                             f"模型未生成媒体，仅返回文本: {clean}")
@@ -1717,7 +1764,7 @@ class MuseEngine:
                         scanned = self._scan_thread_for_media(expect, baseline_sources, base_video_card_cnt)
                         if scanned:
                             return scanned
-                    if report_stable >= 16 and not nudged_deliverable and hasattr(self, "_send"):
+                    if expect != "video" and report_stable >= 16 and not nudged_deliverable and hasattr(self, "_send"):
                         # 催附前再扫屏确认一次，避免重复催附。
                         scanned = self._scan_thread_for_media(expect, baseline_sources, base_video_card_cnt)
                         if scanned:
@@ -1749,12 +1796,19 @@ class MuseEngine:
             # Muse accepted the click but never created a thread. Requiring a completed
             # Stop-button lifecycle, an idle page, no messages/attachments and /thread/new
             # avoids treating ordinary long video rendering as failure.
-            if (expect == "video" and seen_stop and not has_stop
+            if (expect == "video" and not ever_seen_video_card and seen_stop and not has_stop
                     and path.rstrip("/").endswith("/thread/new")
                     and cur_cnt <= base_agent_cnt and len(atts) <= base_att_cnt
                     and elapsed >= 180.0 and time.time() - last_activity >= 90.0):
                 raise MuseGenerationError(
                     "Muse 未建立视频任务线程，页面在提交结束后持续无响应（已提前停止等待）")
+        if expect == "video" and not final_scan and hasattr(self, "_ensure_local"):
+            if stop_event is not None and stop_event.is_set():
+                raise MuseGenerationError("任务已取消")
+            # A blocking viewer probe can span the final scan window.
+            matches = self._match_attachments(self.attachments(), expect, baseline_sources)
+            if matches:
+                return matches[-1][0]
         return None
 
     @staticmethod
@@ -2174,6 +2228,95 @@ class MuseEngine:
       });
     })()"""
 
+    # Muse2API v1.6.15: select the exact poster and wait for a playable dialog source.
+    _OPEN_VIDEO_VIEWER_JS = r"""(function(src){
+      var img=[...document.querySelectorAll('[data-testid^=\"hatch-chat-attachment-presentation-\"] img')].find(function(m){return (m.currentSrc||m.src||'')===src && !m.closest('form,[class*=chat-user-bubble],[class*=\"group/msg\"]');});
+      if(!img) return 'no-poster';
+      var box=img.closest('[data-testid^="hatch-chat-attachment-presentation-"]');
+      var b=img.closest('button,[role=button]');
+      if(!b||!box||!box.contains(b)) return 'no-button';
+      if(b.disabled||b.getAttribute('aria-disabled')==='true') return 'disabled';
+      b.click(); return 'clicked';
+    })(%s)"""
+    _VIEWER_VIDEO_JS = r"""(function(stale){
+      var best=null;
+      document.querySelectorAll('video').forEach(function(v){
+        var s=v.currentSrc||v.src||'';
+        if(!s||stale.indexOf(s)!==-1) return;
+        // 只认查看器对话框里的视频：聊天缩略图和侧栏历史预览里的 <video> 都不算
+        if(!v.closest('[role=dialog],[aria-modal=true]')) return;
+        if(!(v.videoWidth>0)||!(v.videoHeight>0)) return;
+        if(!(v.duration>0)||!isFinite(v.duration)) return;
+        var area=v.videoWidth*v.videoHeight;
+        if(!best||area>best.area) best={src:s,w:v.videoWidth,h:v.videoHeight,area:area,dur:v.duration};
+      });
+      return JSON.stringify(best);
+    })(%s)"""
+    _DIALOG_VIDEO_SRCS_JS = (
+        "JSON.stringify([].slice.call(document.querySelectorAll("
+        "'[role=dialog] video,[aria-modal=true] video')).map(function(v){"
+        "return v.currentSrc||v.src||'';}))"
+    )
+
+    def _open_video_viewer(self, poster_src: str, timeout: float = 12.0, stop_event=None, excluded=()) -> dict | None:
+        """点开视频封面，在查看器里等真正可播放的 <video>；取不到就关掉查看器返回 None。"""
+        if not self.page or timeout <= 0:
+            return None
+        # 上一个任务若残留了查看器，它里面的旧视频不算本次结果
+        try:
+            stale_raw = self.page.js(self._DIALOG_VIDEO_SRCS_JS)
+            stale = json.loads(stale_raw) if stale_raw else []
+        except Exception:  # noqa: BLE001
+            stale = []
+        stale = list(set(stale or []) | set(excluded))
+        try:
+            opened = self.page.js(self._OPEN_VIDEO_VIEWER_JS % json.dumps(poster_src))
+        except Exception as exc:  # noqa: BLE001
+            opened = "error: %s" % type(exc).__name__
+        if opened != "clicked":
+            log.warning("视频附件只有封面，没能打开查看器（%s）", opened)
+            return None
+        best, stable = None, 0
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if stop_event is not None and stop_event.is_set():
+                self._close_viewer()
+                raise MuseGenerationError("任务已取消")
+            time.sleep(0.5)
+            try:
+                raw = self.page.js(self._VIEWER_VIDEO_JS % json.dumps(stale))
+                cur = json.loads(raw) if raw else None
+            except Exception:  # noqa: BLE001
+                cur = None
+            if not cur:
+                best, stable = None, 0
+                continue
+            if best and cur["src"] == best["src"]:
+                stable += 1
+            else:
+                best, stable = cur, 0
+            if stable >= 2:     # 同一个视频源稳定出现约 1 秒：已可取回
+                break
+        if not best or stable < 2:
+            self._close_viewer()
+            log.warning("查看器里没有出现可播放的视频，继续等待")
+            return None
+        return best
+
+    def _resolve_poster(self, atts, baseline, timeout, stop_event=None):
+        for card in reversed(atts):
+            if not (card.get("videoWrapper") or "video" in (card.get("tid") or "").lower()):
+                continue
+            poster = card.get("iSrc") or card.get("src")
+            if not poster or poster in baseline or card.get("vSrc"):
+                continue
+            video = self._open_video_viewer(poster, timeout, stop_event, baseline)
+            if video:
+                return dict(card, vSrc=video["src"], w=video["w"], h=video["h"],
+                            hasVideo=True, fromViewer=True)
+            break
+        return None
+
     def _open_video_viewer_src(self, baseline_sources: set, timeout: float = 10.0) -> dict | None:
         """当新版 Muse 视频卡片仅渲染封面图/占位容器未水合 <video> 时，点开播放器提取真实视频源。"""
         try:
@@ -2517,11 +2660,42 @@ class MuseEngine:
         if not refs:
             self._clear_attachments()
         try:
+            if expect == "video":
+                self._ensure_local().video_diag = {}
+                if getattr(on_progress, "checkpoint", None):
+                    on_progress.checkpoint(None, sorted((upload or {}).get("hashes") or []))
             return self._generate_attached(prompt, expect, deadline, on_progress,
                                            stop_event, (upload or {}).get("hashes") or set())
+        except Exception as exc:
+            if expect == "video":
+                diag = self._ensure_local().video_diag
+                if (diag.get("retrieving") and not isinstance(exc, VideoDeliveryError)
+                        and not (stop_event is not None and stop_event.is_set())):
+                    exc = VideoDeliveryError("retrieval_failed", "已检测到视频结果，但取片失败，未重新生成")
+                stage = getattr(exc, "stage", "generation_failed" if isinstance(exc, MuseModelRefusalError)
+                                else "delivery_unconfirmed" if "未成功送达" in str(exc) else "request_failed")
+                self._video_snapshot(on_progress, diag, stage)
+                raise exc
+            raise
         finally:
+            if expect == "video":
+                self._ensure_local().video_diag = None
             if upload:
                 shutil.rmtree(upload["dir"], ignore_errors=True)
+
+    def _video_snapshot(self, progress, diag, stage):
+        # Per-attempt metadata only: never persist prompts, URLs, cookies or page text.
+        task = getattr(progress, "task_id", "")
+        if not isinstance(task, str) or not re.fullmatch(r"task_[a-zA-Z0-9_-]{1,80}", task):
+            task = "untracked"
+        try:
+            folder = os.path.join(self.cfg.data_dir, "video-diagnostics")
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            with tempfile.NamedTemporaryFile("w", dir=folder, delete=False, encoding="utf-8") as f:
+                json.dump(dict(diag, task=task, stage=stage, timestamp=time.time()), f)
+            os.replace(f.name, os.path.join(folder, f"{task}-{uuid.uuid4().hex[:12]}.json"))
+        except Exception:
+            log.warning("视频诊断快照写入失败: %s", task)
 
     def _generate_attached(self, prompt: str, expect: str, deadline: float,
                            on_progress, stop_event, upload_hashes: set) -> dict:
@@ -2553,82 +2727,160 @@ class MuseEngine:
                 base_video_card_cnt=base_video_card_cnt
             )
             if not att:
+                if expect == "video":
+                    diag = getattr(self._ensure_local(), "video_diag", None) or {}
+                    if diag.get("card"):
+                        raise VideoDeliveryError("card_unresolved", "已出现视频卡片，未取得可播放视频，无法确认生成完成")
+                    if diag.get("generating"):
+                        raise VideoDeliveryError("generation_timeout", "等待生成超时，页面仍显示处理中，未确认成片")
+                    raise VideoDeliveryError("result_unknown", "等待生成超时，原会话复查未找到视频，生成状态未知")
                 self._debug_dump("no-attachment")
                 raise MuseGenerationError("等待生成超时，未出现新的生成结果")
 
-            data = mime = url = None
-            selected_src = (att.get("vSrc") if expect == "video" else None) or att.get("src") or ""
-            out_w, out_h = att.get("w"), att.get("h")
-            full = self._full_image_src(att) if expect == "image" else None
-            if full:
+            # Retrieval owns a separate budget even for cards found at the last scan.
+            if expect == "video":
+                deadline = time.monotonic() + 120
+            result = self._deliver_attachment(att, expect, deadline, on_progress, upload_hashes, baseline_sources)
+            if result:
+                return result
+            if expect == "video":
+                raise VideoDeliveryError("retrieval_failed", "取回的是参考素材，已拒绝作为成片")
+        raise MuseGenerationError("页面只返回了本次上传的参考素材，未出现新的生成结果")
+
+
+    def recover_video(self, path, hashes, progress):
+        """Read-only recovery: never call the composer or _wait_attachment (which can resend)."""
+        if not re.fullmatch(r"/thread/(?!new$)[A-Za-z0-9_-]{1,160}", path):
+            raise VideoDeliveryError("result_unknown", "无可验证的原会话")
+        url = "https://muse.ai" + path
+        self.page.send("Page.navigate", {"url": url})
+        def same_thread():
+            return self.page.js("location.origin + location.pathname") == url
+        deadline = time.monotonic() + 90
+        excluded = {""}
+        while time.monotonic() < deadline:
+            time.sleep(3)
+            if not same_thread():
+                continue
+            self._scroll_bottom()
+            if not self._agent_count():
+                continue
+            matches = self._match_attachments(self.attachments(), "video", excluded)
+            att = matches[-1][0] if matches else self._scan_thread_for_media("video", excluded, 0)
+            if not att or not same_thread():
+                continue
+            result = self._deliver_attachment(att, "video", time.monotonic()+120, progress, hashes, excluded)
+            if result and same_thread():
+                return result
+            if result:
+                raise VideoDeliveryError("result_unknown", "会话已变化，拒绝交付")
+        raise VideoDeliveryError("card_unresolved", "原会话尚未找到可播放视频，可稍后重新取回")
+
+    def _deliver_attachment(self, att, expect, deadline, on_progress, upload_hashes, baseline_sources):
+        if expect == "video":
+            diag = getattr(self._ensure_local(), "video_diag", None)
+            if diag is not None:
+                diag.update(retrieving=True, viewer=bool(att.get("fromViewer")))
+            if on_progress:
                 try:
-                    data, mime, url = self.extract_bytes(full["src"], expect=expect)
-                    out_w, out_h = full["w"], full["h"]
-                    log.info("取到原图 %sx%s（聊天里的缩略图 %sx%s）", full["w"], full["h"], att.get("w"), att.get("h"))
-                except Exception:  # noqa: BLE001
-                    data = mime = url = None
-                    log.warning("原图读取失败，改用缩略图")
-                self._close_viewer()
-            if not att.get("downloadOnly"):
-                try:
-                    if not data and selected_src:
-                        data, mime, url = self.extract_bytes(selected_src, expect=expect)
-                except Exception:  # noqa: BLE001
+                    on_progress(85)
+                except Exception:
+                    log.warning("无法记录视频取片进度")
+        data = mime = url = None
+        selected_src = (att.get("vSrc") if expect == "video" else None) or att.get("src") or ""
+        out_w, out_h = att.get("w"), att.get("h")
+        full = self._full_image_src(att) if expect == "image" else None
+        if full:
+            try:
+                data, mime, url = self.extract_bytes(full["src"], expect=expect)
+                out_w, out_h = full["w"], full["h"]
+                log.info("取到原图 %sx%s（聊天里的缩略图 %sx%s）", full["w"], full["h"], att.get("w"), att.get("h"))
+            except Exception:  # noqa: BLE001
+                data = mime = url = None
+                log.warning("原图读取失败，改用缩略图")
+            self._close_viewer()
+        if not att.get("downloadOnly"):
+            try:
+                if not data and selected_src:
+                    data, mime, url = self.extract_bytes(selected_src, expect=expect)
+            except Exception:  # noqa: BLE001
+                if expect != "video":
                     self._debug_dump("extract-fail")
-                finally:
-                    if att.get("fromViewer"):
-                        self._close_viewer()
+                elif att.get("fromViewer") and time.monotonic() < deadline:
+                    try:
+                        data, mime, url = self.extract_bytes(selected_src, expect="video")
+                    except Exception:
+                        pass
+            finally:
+                if att.get("fromViewer") and data and (_sniff_mime(data[:64]) or "").startswith("video/"):
+                    self._close_viewer()
 
-            if data and hashlib.sha256(data).hexdigest() in upload_hashes:
-                log.warning("命中的附件是本次上传的参考素材，忽略并继续等待: %s", selected_src[:80])
-                baseline_sources |= {att.get(k) for k in ("src", "vSrc", "iSrc") if att.get(k)}
-                time.sleep(0.1)
-                continue
+        if expect == "video" and data:
+            mime = _sniff_mime(data[:64]) or ""
+            if not mime.startswith("video/"):
+                data = None
+        if data and hashlib.sha256(data).hexdigest() in upload_hashes:
+            log.warning("命中的附件是本次上传的参考素材，忽略并继续等待: %s", selected_src[:80])
+            baseline_sources |= {att.get(k) for k in ("src", "vSrc", "iSrc") if att.get(k)}
+            time.sleep(0.1)
+            return None
 
-            if data:
-                ext = self._pick_ext(mime, url, expect)
-                name = f"{uuid.uuid4().hex}{ext}"
-                dst = os.path.join(self.cfg.media_dir, name)
-                with open(dst, "wb") as f:
-                    f.write(data)
-                kind = "video" if ext in (".mp4", ".webm", ".mov") else "image"
-                if expect == "video" and kind != "video":
-                    raise MuseGenerationError(f"期望生成视频，但提取成品类型为图片 ({ext})，拒绝以图片冒充视频交付")
-                return {"path": dst, "filename": name, "size": len(data), "ext": ext, "mime": mime,
-                        "kind": kind,
-                        "via": "blob", "attachment": att.get("tid"),
-                        "w": out_w, "h": out_h}
-
-            path = self._download_fallback(selected_src) if selected_src else None
-            if not path and expect == "video":
-                path = self._download_video_card_fallback()
-                self._close_viewer()
-            if not path:
-                raise MuseGenerationError("已生成但未能取回文件")
-            with open(path, "rb") as f:
-                raw_dl = f.read()
-            digest = hashlib.sha256(raw_dl).hexdigest()
-            if digest in upload_hashes:
-                os.remove(path)
-                log.warning("下载到的文件是本次上传的参考素材，忽略并继续等待")
-                baseline_sources |= {att.get(k) for k in ("src", "vSrc", "iSrc") if att.get(k)}
-                time.sleep(0.1)
-                continue
-            sniffed = _sniff_mime(raw_dl[:64]) or ""
-            ext = os.path.splitext(path)[1].lower()
-            if not ext or ext == ".bin":
-                ext = self._pick_ext(sniffed, path, expect)
+        if data:
+            ext = self._pick_ext(mime, url, expect)
             name = f"{uuid.uuid4().hex}{ext}"
             dst = os.path.join(self.cfg.media_dir, name)
-            shutil.move(path, dst)
-            kind = "video" if (ext in (".mp4", ".webm", ".mov") or sniffed.startswith("video/")) else "image"
+            with open(dst, "wb") as f:
+                f.write(data)
+            kind = "video" if ext in (".mp4", ".webm", ".mov") else "image"
             if expect == "video" and kind != "video":
-                raise MuseGenerationError(f"期望生成视频，但下载成品类型为图片 ({ext})，拒绝以图片冒充视频交付")
-            return {"path": dst, "filename": name, "size": os.path.getsize(dst), "ext": ext, "mime": sniffed,
+                raise MuseGenerationError(f"期望生成视频，但提取成品类型为图片 ({ext})，拒绝以图片冒充视频交付")
+            return {"path": dst, "filename": name, "size": len(data), "ext": ext, "mime": mime,
                     "kind": kind,
-                    "via": "download", "attachment": att.get("tid"),
-                    "w": att.get("w"), "h": att.get("h")}
-        raise MuseGenerationError("页面只返回了本次上传的参考素材，未出现新的生成结果")
+                    "via": "blob", "attachment": att.get("tid"),
+                    "w": out_w, "h": out_h}
+
+        if expect == "video":
+            try:
+                path = None
+                if selected_src and not att.get("fromViewer"):
+                    path = self._download_fallback(selected_src, timeout=max(0, min(30, deadline - time.monotonic())))
+                if not path and time.monotonic() < deadline:
+                    path = self._download_video_card_fallback(timeout=min(30, deadline - time.monotonic()))
+            finally:
+                self._close_viewer()
+        else:
+            path = self._download_fallback(selected_src) if selected_src else None
+        if not path:
+            if expect == "video":
+                if time.monotonic() >= deadline:
+                    raise VideoDeliveryError("download_timeout", "成片下载超时，可重新取回原任务")
+                raise VideoDeliveryError("retrieval_failed", "已检测到视频，下载失败，可重新取回")
+            raise MuseGenerationError("已生成但未能取回文件")
+        with open(path, "rb") as f:
+            raw_dl = f.read()
+        digest = hashlib.sha256(raw_dl).hexdigest()
+        if digest in upload_hashes:
+            os.remove(path)
+            log.warning("下载到的文件是本次上传的参考素材，忽略并继续等待")
+            baseline_sources |= {att.get(k) for k in ("src", "vSrc", "iSrc") if att.get(k)}
+            time.sleep(0.1)
+            return None
+        sniffed = _sniff_mime(raw_dl[:64]) or ""
+        if expect == "video" and not sniffed.startswith("video/"):
+            raise VideoDeliveryError("retrieval_failed", "下载内容不是可识别的视频，已拒绝交付")
+        ext = os.path.splitext(path)[1].lower()
+        if not ext or ext == ".bin":
+            ext = self._pick_ext(sniffed, path, expect)
+        name = f"{uuid.uuid4().hex}{ext}"
+        dst = os.path.join(self.cfg.media_dir, name)
+        shutil.move(path, dst)
+        kind = "video" if (ext in (".mp4", ".webm", ".mov") or sniffed.startswith("video/")) else "image"
+        if expect == "video" and kind != "video":
+            raise MuseGenerationError(f"期望生成视频，但下载成品类型为图片 ({ext})，拒绝以图片冒充视频交付")
+        return {"path": dst, "filename": name, "size": os.path.getsize(dst), "ext": ext, "mime": sniffed,
+                "kind": kind,
+                "via": "download", "attachment": att.get("tid"),
+                "w": att.get("w"), "h": att.get("h")}
 
     @staticmethod
     def _pick_ext(mime: str, url: str, expect: str) -> str:

@@ -54,7 +54,7 @@ from engine import (ESSENTIAL_COOKIES, MAX_REFERENCE_IMAGE_BYTES,
                     MAX_REFERENCE_IMAGES, MAX_REFERENCE_TOTAL_BYTES,
                     REFERENCE_MIME_EXT, MuseAuthError, MuseEngine, MuseGenerationError,
                     MuseModelRefusalError, RefImageSafetyError, reference_kind)
-from engine import MuseProxyError, MuseServiceBusyError, MuseSessionUnavailable
+from engine import VideoDeliveryError, MuseProxyError, MuseServiceBusyError, MuseSessionUnavailable
 from store import Store, account_expiry, min_expiry
 from account_pool import AccountPoolManager
 from generation_timing import QueuePolicy, QueueSettings, TaskTiming
@@ -1305,6 +1305,8 @@ def _run_generation_hedged(prompt, kind, timeout, on_progress, reference_image, 
             best_progress[0] = value
         _generation_callback(on_progress, value)
 
+    progress_max.task_id = getattr(on_progress, "task_id", None)
+
     def branch(index: int):
         try:
             res = _run_generation_locked(
@@ -1459,6 +1461,8 @@ def _run_generation_locked(prompt: str, kind: str, timeout: int,
                 if cancelled():
                     # Stopped on purpose: not an account fault and never retried.
                     raise MuseCancelledError("另一路并行生成已先出片，本路已取消") from exc
+                if isinstance(exc, VideoDeliveryError):
+                    raise
                 if isinstance(exc, MuseServiceBusyError):
                     _note_overload()
                 last_exc = _record_generation_failure(cur_acc, exc)
@@ -1765,6 +1769,126 @@ async def create_video_role_aware(req: VideoRequest, _=Depends(auth)):
     return await create_video(req)
 
 
+VIDEO_STAGE_LABELS = {
+    "queued": "排队中",
+    "submitting": "正在提交",
+    "generating": "Muse 生成中",
+    "video_card": "已出现视频卡片",
+    "retrieving": "正在下载成片",
+    "recovering": "正在重新取回成片",
+    "completed": "已完成",
+    "download_timeout": "成片下载超时（可重新取回）",
+    "retrieval_failed": "成片提取失败（可重新取回）",
+    "card_unresolved": "已出现视频卡片，尚未取到可播放视频（可稍后重新取回）",
+    "generation_timeout": "等待生成超时",
+    "result_unknown": "生成状态未知",
+    "auth_failed": "账号认证失效，请重新登录",
+    "generation_failed": "生成被拒绝或失败",
+    "delivery_unconfirmed": "提示词未确认送达",
+    "interrupted_before_thread": "服务重启中断（未确认提交）",
+    "request_failed": "请求失败",
+}
+
+RECOVERABLE_VIDEO_STAGES = {
+    "card_unresolved",
+    "download_timeout",
+    "retrieval_failed",
+    "generation_timeout",
+    "result_unknown",
+    "recovering",
+}
+
+_ACTIVE_RECOVERIES_LOCK = threading.Lock()
+_ACTIVE_RECOVERIES: set[str] = set()
+
+
+def _is_valid_muse_thread(path: str | None) -> bool:
+    return bool(isinstance(path, str) and re.fullmatch(r"/thread/(?!new$)[A-Za-z0-9_-]{1,160}", path))
+
+
+def _task_is_recoverable(t: dict | None) -> bool:
+    if not isinstance(t, dict) or t.get("kind") != "video":
+        return False
+    if t.get("status") == "completed":
+        return False
+    return bool(t.get("account") and _is_valid_muse_thread(t.get("muse_thread_path")))
+
+
+def _run_video_recovery_worker(task_id: str):
+    """Read-only recovery from the exact original account & Muse thread. Never re-submits generation."""
+    cur_acc = None
+    try:
+        task = store.get_task(task_id)
+        if not task or not _task_is_recoverable(task):
+            return
+        account_id = task["account"]
+        thread_path = task["muse_thread_path"]
+        hashes = set(task.get("upload_hashes") or [])
+        store.update_task(task_id, status="processing", stage="recovering",
+                          progress=max(int(task.get("progress") or 65), 65), error="")
+
+        def prog_cb(p):
+            stage = "retrieving" if p >= 85 else "video_card" if p >= 65 else "recovering"
+            store.update_task(task_id, progress=max(int(p), 65), stage=stage)
+        prog_cb.task_id = task_id
+
+        cur_acc = ACCOUNT_POOL.acquire(account_id=account_id, rotate=False, timeout=60.0, record_use=False)
+        _bind_account_proxy(cur_acc)
+        refreshed = _renew_and_persist(cur_acc["id"], wake_vm=True, force=True)
+        if refreshed:
+            cur_acc = refreshed
+        engine.start()
+        engine._ensure_page(cur_acc["cookies"], expires=cur_acc.get("cookies_exp"), account_id=cur_acc["id"])
+        res = engine.recover_video(thread_path, hashes, prog_cb)
+        store.mark(cur_acc["id"], True, "")
+        _sync_cookies(cur_acc["id"])
+        vurl = media_url(res["filename"])
+        store.update_task(
+            task_id,
+            status="completed",
+            progress=100,
+            stage="completed",
+            recoverable=False,
+            error="",
+            url=vurl,
+            video={"url": vurl},
+            result={"url": vurl, "filename": res["filename"], "bytes": res["size"], "kind": res["kind"]},
+        )
+    except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, MuseAuthError) and cur_acc:
+            store.mark(cur_acc["id"], False, str(exc))
+            stage = "auth_failed"
+        else:
+            stage = getattr(exc, "stage", "retrieval_failed")
+        task_now = store.get_task(task_id)
+        store.update_task(
+            task_id,
+            status="failed",
+            stage=stage,
+            recoverable=_task_is_recoverable(task_now),
+            error=str(exc),
+        )
+    finally:
+        try:
+            engine.close_current_page()
+        except Exception:
+            pass
+        _clear_account_proxy()
+        if cur_acc:
+            ACCOUNT_POOL.release(cur_acc.get("id"))
+        with _ACTIVE_RECOVERIES_LOCK:
+            _ACTIVE_RECOVERIES.discard(task_id)
+
+
+def _start_video_recovery(task_id: str) -> bool:
+    with _ACTIVE_RECOVERIES_LOCK:
+        if task_id in _ACTIVE_RECOVERIES:
+            return False
+        _ACTIVE_RECOVERIES.add(task_id)
+    threading.Thread(target=_run_video_recovery_worker, args=(task_id,), daemon=True).start()
+    return True
+
+
 @app.post("/v1/videos")
 @app.post("/v1/videos/generations")
 async def create_video(req: VideoRequest, _=Depends(auth)):
@@ -1775,7 +1899,7 @@ async def create_video(req: VideoRequest, _=Depends(auth)):
     prompt = build_video_prompt(req, _reference_kinds(ref_images))
     timeout = req.timeout or CFG.video_timeout
     task = store.create_task("video", req.prompt)
-    store.update_task(task["id"], api_prompt=prompt, queue_elapsed=0.0,
+    store.update_task(task["id"], api_prompt=prompt, queue_elapsed=0.0, stage="queued", recoverable=False,
                       **({"reference_mode": intent[0]} if intent else {}))
 
     store.update_task(task["id"], progress=10)
@@ -1784,15 +1908,30 @@ async def create_video(req: VideoRequest, _=Depends(auth)):
         timing = TaskTiming(store, task["id"])
         def _on_acquired():
             timing.acquired()
-            store.update_task(task["id"], progress=15)
+            store.update_task(task["id"], progress=15, stage="submitting")
+        def _on_account(aid, attempt_no):
+            timing.account(aid, attempt_no)
+            store.update_task(task["id"], account=aid)
         try:
             def prog_cb(p):
-                store.update_task(task["id"], progress=p)
+                stage = "retrieving" if p >= 85 else "video_card" if p >= 65 else "generating" if p >= 40 else "submitting"
+                store.update_task(task["id"], progress=p, stage=stage)
+            def _checkpoint(thread_path, hashes):
+                patch = {}
+                if _is_valid_muse_thread(thread_path):
+                    patch["muse_thread_path"] = thread_path
+                if hashes:
+                    patch["upload_hashes"] = list(hashes)
+                if patch:
+                    store.update_task(task["id"], **patch)
+            prog_cb.task_id = task["id"]
+            prog_cb.checkpoint = _checkpoint
             res, acc_id = _run_generation(prompt, "video", timeout, on_progress=prog_cb,
-                                          reference_images=ref_images, on_acquired=_on_acquired, on_account=timing.account,
+                                          reference_images=ref_images, on_acquired=_on_acquired, on_account=_on_account,
                 on_queue=timing.queued, on_error=timing.error)
             vurl = media_url(res["filename"])
-            store.update_task(task["id"], status="completed", progress=100, account=acc_id,
+            store.update_task(task["id"], status="completed", progress=100, account=acc_id, stage="completed",
+                              recoverable=False,
                               **timing.finish(),
                               url=vurl,
                               video={"url": vurl},
@@ -1800,13 +1939,38 @@ async def create_video(req: VideoRequest, _=Depends(auth)):
                                       "filename": res["filename"],
                                       "bytes": res["size"], "kind": res["kind"]})
         except Exception as exc:  # noqa: BLE001
-            store.update_task(task["id"], status="failed",
+            if isinstance(exc, MuseAuthError):
+                stage = "auth_failed"
+            else:
+                stage = getattr(exc, "stage", "generation_failed" if isinstance(exc, MuseModelRefusalError)
+                                else "delivery_unconfirmed" if "未成功送达" in str(exc) else "request_failed")
+            task_now = store.get_task(task["id"])
+            recoverable = _task_is_recoverable(task_now) and stage in RECOVERABLE_VIDEO_STAGES
+            store.update_task(task["id"], status="failed", stage=stage, recoverable=recoverable,
                               **timing.finish(), error=str(exc))
 
     threading.Thread(target=worker, daemon=True).start()
     return {"id": task["id"], "task_id": task["id"], "object": "video.task", "status": "queued",
+            "stage": "queued", "stage_label": VIDEO_STAGE_LABELS["queued"],
             "progress": 10, "created_at": task["created_at"],
             **({"reference_mode": intent[0]} if intent else {})}
+
+
+@app.post("/v1/videos/{task_id}/recover")
+@app.post("/v1/videos/generations/{task_id}/recover")
+def recover_video_task(task_id: str, _=Depends(auth)):
+    """Read-only recovery endpoint: re-fetch video from the original Muse thread without re-generating."""
+    t = store.get_task(task_id)
+    if not t:
+        raise HTTPException(404, "task 不存在")
+    if t.get("status") == "completed":
+        return get_video(task_id)
+    if not _task_is_recoverable(t):
+        raise HTTPException(409, "该任务缺少可验证的原账号或原会话记录，无法安全取回，请避免重复提交或手动确认")
+    started = _start_video_recovery(task_id)
+    out = get_video(task_id)
+    out["recovery_started"] = started
+    return out
 
 
 @app.get("/v1/videos/{task_id}")
@@ -1821,9 +1985,15 @@ def get_video(task_id: str, _=Depends(auth)):
         out["status"] = "completed"
     if out.get("status") == "completed":
         out["progress"] = 100
+        out["stage"] = "completed"
+        out["recoverable"] = False
     elif out.get("status") == "processing":
         # Progress reports observed milestones only; Muse exposes no percentage.
         out["progress"] = max(out.get("progress", 0) or 0, 15)
+    stage = out.get("stage") or ("completed" if out.get("status") == "completed" else out.get("status") or "queued")
+    out["stage"] = stage
+    out["stage_label"] = VIDEO_STAGE_LABELS.get(stage, stage)
+    out["recoverable"] = _task_is_recoverable(out) and out.get("status") != "completed"
     vurl = out.get("url")
     if not vurl and isinstance(out.get("result"), dict):
         vurl = out["result"].get("url")
@@ -3218,7 +3388,14 @@ async def admin_repo_push(payload: dict = Body(default={}), _=Depends(auth)):
 async def _startup():
     for task in list(store.tasks.values()):
         if task.get("kind") in ("image", "video") and task.get("status") in ("queued", "processing"):
-            store.update_task(task["id"], status="failed", error="服务重启中断了任务，请重新提交")
+            if _task_is_recoverable(task):
+                log.info("【重启恢复】发现已提交到原会话 %s 的未完成视频任务 %s，启动只读取片恢复",
+                         task.get("muse_thread_path"), task["id"])
+                store.update_task(task["id"], status="processing", stage="recovering", recoverable=True, error="")
+                _start_video_recovery(task["id"])
+            else:
+                store.update_task(task["id"], status="failed", stage="interrupted_before_thread",
+                                  recoverable=False, error="服务重启中断了任务（尚未确认提交到原会话），请按需重新提交")
     if _seed_overload_from_tasks(store.list_tasks(200)):
         log.warning("【并行生成】最近的任务遇到过 muse.ai 过载，视频将先按并行模式生成")
     if not CFG.api_key:
