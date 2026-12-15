@@ -11,6 +11,7 @@ import (
 	"infinite-canvas/backend/internal/canvas"
 	"infinite-canvas/backend/internal/depthcapture"
 	"infinite-canvas/backend/internal/diagnostics"
+	"infinite-canvas/backend/internal/generation"
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/mediaattempt"
 	"infinite-canvas/backend/internal/model"
@@ -36,82 +37,83 @@ import (
 )
 
 type Service struct {
-	canvasWorkflowMu         sync.Mutex
-	canvasWorkflowLoop       bool
-	repo                     *repository.Repository
-	dataDir                  string
-	mode                     serviceMode
-	cancelMu                 sync.Mutex
-	storageMu                sync.Mutex
-	workerRuntimeMu          sync.Mutex
-	characterTaskMu          sync.Mutex
-	activeCancels            map[string]context.CancelFunc
-	fileQuotaService         *localasset.FileQuota
-	fileQuotaOnce            sync.Once
-	coordinator              *platform.Coordinator
-	platform                 *platform.Service
-	platformOnce             sync.Once
+	Vox                     generation.VoiceCloner
+	canvasWorkflowMu        sync.Mutex
+	canvasWorkflowLoop      bool
+	repo                    *repository.Repository
+	dataDir                 string
+	mode                    serviceMode
+	cancelMu                sync.Mutex
+	storageMu               sync.Mutex
+	workerRuntimeMu         sync.Mutex
+	characterTaskMu         sync.Mutex
+	activeCancels           map[string]context.CancelFunc
+	fileQuotaService        *localasset.FileQuota
+	fileQuotaOnce           sync.Once
+	coordinator             *platform.Coordinator
+	platform                *platform.Service
+	platformOnce            sync.Once
 	taskTerminalCoordinator *taskTerminalCoordinator
 	taskRouteExecutor       *taskRouteExecutor
 	taskWorkerCoordinator   *taskWorkerCoordinator
 	runtimeErr              error
-	localResourceStorage     bool
-	pluginRuntime            *pluginRuntime
-	pluginRuntimeErr         error
-	workerID                 string
-	routerMu                 sync.Mutex
-	router                   *modelcatalog.Router
-	routeCatalogTTL          time.Duration
-	routeCatalogMaxStale     time.Duration
-	workers                  *platform.Worker
-	readCachesOnce           sync.Once
-	concurrencyReadCache     *platform.BoundedReadCache[string, platform.RuntimeTaskPolicy]
-	textReplay               *textreplay.Service
-	textReplayOnce           sync.Once
-	routeVersionReadCache    *platform.BoundedReadCache[string, int64]
-	skills                   *skills.Service
-	prompts                  *prompts.Service
-	projects                 *localproject.Service
-	canvas                   *canvas.Service
-	assistantTurns           *assistantturns.Service
-	continuationBackground   assistantContinuationBackground
-	assets                   *localasset.Service
-	assetsOnce               sync.Once
-	appearance               *appearance.Service
-	appearanceOnce           sync.Once
-	diagnostics              *diagnostics.Service
-	diagnosticsOnce          sync.Once
-	supportTraceOnce         sync.Once
-	supportTraceRecorder     *supporttrace.Recorder
-	supportTraceErr          error
-	supportTraceClosed       atomic.Bool
-	playback                 *playback.Service
-	playbackOnce             sync.Once
-	depthCapture             *depthcapture.Service
-	depthCaptureOnce         sync.Once
-	beefTV                   *beeftv.Service
-	generationDeliveryMedia  taskdelivery.Media
-	generationDelivery       *taskdelivery.Deliverer
-	deliveryMu               sync.Mutex
-	deliveryWakeup           taskdelivery.RecoveryWakeup
-	deliveryProgress         *deliveryProgressRegistry
-	deliveryProgressOnce     sync.Once
-	referenceProgress        sync.Map
-	deliveryControlMu        sync.Mutex
-	deliveryCancels          map[string]context.CancelFunc
-	deliveryDeadlines        map[string]time.Time
-	deliveryClosed           bool
-	tasks                    *localtask.Service
-	tasksOnce                sync.Once
-	workspaceOps             *operations.Registry
-	workspaceOpsMu           sync.Mutex
-	mediaAttemptService      *mediaattempt.Service
-	mediaAttemptOnce         sync.Once
-	videoRecoveryActive      atomic.Bool
-	videoRecoveryAfterID     string
-	bindAfterID              string
-	bindCursorMu             sync.Mutex
-	canvasFailures           localtask.CanvasFailureScan
+	localResourceStorage    bool
+	pluginRuntime           *pluginRuntime
+	pluginRuntimeErr        error
+	workerID                string
+	routerMu                sync.Mutex
+	router                  *modelcatalog.Router
+	routeCatalogTTL         time.Duration
+	routeCatalogMaxStale    time.Duration
+	workers                 *platform.Worker
+	readCachesOnce          sync.Once
+	concurrencyReadCache    *platform.BoundedReadCache[string, platform.RuntimeTaskPolicy]
+	textReplay              *textreplay.Service
+	textReplayOnce          sync.Once
+	routeVersionReadCache   *platform.BoundedReadCache[string, int64]
+	skills                  *skills.Service
+	prompts                 *prompts.Service
+	projects                *localproject.Service
+	canvas                  *canvas.Service
+	assistantTurns          *assistantturns.Service
+	continuationBackground  assistantContinuationBackground
+	assets                  *localasset.Service
+	assetsOnce              sync.Once
+	appearance              *appearance.Service
+	appearanceOnce          sync.Once
+	diagnostics             *diagnostics.Service
+	diagnosticsOnce         sync.Once
+	supportTraceOnce        sync.Once
+	supportTraceRecorder    *supporttrace.Recorder
+	supportTraceErr         error
+	supportTraceClosed      atomic.Bool
+	playback                *playback.Service
+	playbackOnce            sync.Once
+	depthCapture            *depthcapture.Service
+	depthCaptureOnce        sync.Once
+	beefTV                  *beeftv.Service
+	generationDeliveryMedia taskdelivery.Media
+	generationDelivery      *taskdelivery.Deliverer
+	deliveryMu              sync.Mutex
+	deliveryWakeup          taskdelivery.RecoveryWakeup
+	deliveryProgress        *deliveryProgressRegistry
+	deliveryProgressOnce    sync.Once
+	referenceProgress       sync.Map
+	deliveryControlMu       sync.Mutex
+	deliveryCancels         map[string]context.CancelFunc
+	deliveryDeadlines       map[string]time.Time
+	deliveryClosed          bool
+	tasks                   *localtask.Service
+	tasksOnce               sync.Once
+	workspaceOps            *operations.Registry
+	workspaceOpsMu          sync.Mutex
+	mediaAttemptService     *mediaattempt.Service
+	mediaAttemptOnce        sync.Once
+	videoRecoveryActive     atomic.Bool
+	videoRecoveryAfterID    string
+	bindAfterID             string
+	bindCursorMu            sync.Mutex
+	canvasFailures          localtask.CanvasFailureScan
 }
 
 const taskWorkerConcurrency = 3

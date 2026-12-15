@@ -1,5 +1,5 @@
 import { http } from "@/services/api/request";
-import { channelModelProfile, modelOptionName, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
+export { isLocalIndexTTSChannelModel } from "@/lib/model-selection";
 
 export const LOCAL_TTS_VOICES_QUERY_KEY = ["local-tts-voices"] as const;
 
@@ -11,26 +11,14 @@ export type LocalTTSVoice = {
     sizeBytes: number;
     createdAt: string;
     previewUrl: string;
+    promptText?: string;
+    cloudDigest?: string;
 };
 
 export type LocalTTSVoicesResponse = {
     voices: LocalTTSVoice[];
     voicesDir: string;
 };
-
-export function isLocalIndexTTSChannelModel(config: AiConfig | undefined, model: string): boolean {
-    if (!config?.channels?.length) return false;
-    const channel = resolveModelChannel(config, model);
-    if (!channel) return false;
-    const bareModel = modelOptionName(model);
-    const profile = channelModelProfile(channel, bareModel);
-    if (profile?.protocol === "indextts-local-speech") {
-        return true;
-    }
-    const baseUrl = String(channel.baseUrl || "").trim().toLowerCase();
-    const isLoopback = baseUrl.startsWith("http://127.0.0.1:") || baseUrl.startsWith("http://localhost:");
-    return isLoopback && (channel.id === "local-indextts" || bareModel.toLowerCase() === "indextts-voice-clone");
-}
 
 export function listLocalTTSVoices(signal?: AbortSignal): Promise<LocalTTSVoicesResponse> {
     return http.get<LocalTTSVoicesResponse>("/local-tts/voices", { signal });

@@ -13,7 +13,25 @@ import (
 	"strings"
 )
 
+// One local inference slot shared by all canvases, not just a single proposal.
+var indexTTSInference = make(chan struct{}, 1)
+
+func isVoxConfig(c Config) bool {
+	return strings.TrimRight(c.BaseURL, "/") == "https://openbmb-voxcpm-demo.hf.space/gradio_api" && (c.Model == "voxcpm2-quick" || c.Model == "voxcpm2-precise")
+}
+
 func RunAudioTask(ctx context.Context, input Input) (map[string]interface{}, error) {
+	if strings.EqualFold(strings.TrimSpace(input.Config.InterfaceType), "indextts-local-speech") {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case indexTTSInference <- struct{}{}:
+		}
+		defer func() { <-indexTTSInference }()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
 	if input.Mode == "" {
 		input.Mode = "audio"
 	}
@@ -27,6 +45,18 @@ func RunAudioTask(ctx context.Context, input Input) (map[string]interface{}, err
 				Action:   "请先为该角色配置音色或重新选择角色后重试",
 			}}
 		}
+	}
+	voxEndpoint := strings.TrimRight(input.Config.BaseURL, "/") == "https://openbmb-voxcpm-demo.hf.space/gradio_api"
+	if voxEndpoint || input.Config.Model == "voxcpm2-quick" || input.Config.Model == "voxcpm2-precise" {
+		rt, _ := RuntimeFromContext(ctx)
+		if rt.Vox == nil || !isVoxConfig(input.Config) {
+			return nil, errors.New("VoxCPM2 渠道不可用，请在桌面端重新接入")
+		}
+		data, err := rt.Vox.CloneVox(ctx, input.Config.AudioVoice, input.Prompt, input.Config.Model == "voxcpm2-precise", input.Config.AudioSpeed)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"mode": "audio", "audio": map[string]any{"dataUrl": DataURL("audio/wav", data), "mimeType": "audio/wav", "format": "wav"}}, nil
 	}
 	if client, unified, err := useManagedMediaEnvelope(ctx, input.Config, "audio"); err != nil {
 		return nil, err

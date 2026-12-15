@@ -26,6 +26,34 @@ func RegisterLocalTTSRoutes(r *gin.RouterGroup, owners workspaceOwners, store *l
 		}
 	})
 
+	group.POST("/vox/check", func(c *gin.Context) {
+		if !requireTrustedDesktopWritePrincipal(c, "仅桌面应用可检查云端服务") {
+			return
+		}
+		if err := localtts.CheckVox(c.Request.Context()); err != nil {
+			failService(c, kernel.BadAuthRequest(err.Error()))
+			return
+		}
+		ok(c, gin.H{"ready": true})
+	})
+	group.PATCH("/voices/:id/vox", func(c *gin.Context) {
+		if !requireTrustedDesktopWritePrincipal(c, "仅桌面应用可授权云端配音") {
+			return
+		}
+		var req struct {
+			Allowed bool   `json:"allowed"`
+			Prompt  string `json:"promptText"`
+		}
+		if c.ShouldBindJSON(&req) != nil {
+			failService(c, kernel.BadAuthRequest("配置格式错误"))
+			return
+		}
+		if err := store.SetVox(c.Param("id"), req.Prompt, req.Allowed); err != nil {
+			failService(c, kernel.BadAuthRequest(err.Error()))
+			return
+		}
+		ok(c, gin.H{"saved": true})
+	})
 	group.GET("/voices", func(c *gin.Context) {
 		voices, err := store.List()
 		if err != nil {

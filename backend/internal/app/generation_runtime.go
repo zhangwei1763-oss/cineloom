@@ -243,6 +243,7 @@ func (s *Service) applyGenerationRuntime(ctx context.Context, meta generation.Ca
 		return bindRequestReceipts(ctx)
 	}
 	runtime := generation.Runtime{
+		Vox:              s.Vox,
 		ReferenceStorage: s.newReferenceStoragePort(),
 		Resources:        appResourcePort{service: s},
 		Limits:           appLimitsPort{service: s},

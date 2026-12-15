@@ -175,7 +175,11 @@ type VideoDownloadCachePort interface {
 	PartialPath() string
 }
 
+type VoiceCloner interface {
+	CloneVox(context.Context, string, string, bool, string) ([]byte, error)
+}
 type Runtime struct {
+	Vox               VoiceCloner
 	ReferenceStorage  ReferenceStoragePort
 	Resources         ResourcePort
 	Limits            LimitsPort

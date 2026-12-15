@@ -37,6 +37,8 @@ export function CanvasAudioSettingsPopover({ config, onConfigChange, buttonClass
         const closeOnOutsidePointer = (event: PointerEvent) => {
             const target = event.target;
             if (!(target instanceof Node)) return;
+            // AntD mounts the voice library (including its mask and confirmations) outside this portal.
+            if (panelRef.current?.querySelector('[data-local-voice-library-open="true"]')) return;
             if (buttonRef.current?.contains(target) || panelRef.current?.contains(target)) return;
             setOpen(false);
         };

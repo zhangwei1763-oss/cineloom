@@ -65,6 +65,7 @@ export type AudioSpeechKind = "openai" | "minimax-speech" | "minimax-music" | "s
 
 export type AudioSpeechProfile = {
     kind: AudioSpeechKind;
+    localVoiceLibrary?: boolean;
     voices: Array<{ value: string; label: string }>;
     formats: Array<{ value: string; label: string }>;
     defaultVoice: string;
@@ -232,6 +233,7 @@ export function normalizeAudioVoiceValue(value: string, model?: string, profileO
     const profile = profileOverride || audioSpeechProfile(model);
     if (!profile.showVoice) return "";
     const trimmed = String(value || "").trim();
+    if (profile.localVoiceLibrary) return trimmed;
     if (profile.voices.some((item) => item.value === trimmed)) return trimmed;
     if (profile.kind === "seed-audio") {
         if (!trimmed || OPENAI_SPEECH_VOICES.has(trimmed) || MINIMAX_SPEECH_VOICES.has(trimmed) || trimmed === "中文") return profile.defaultVoice;
