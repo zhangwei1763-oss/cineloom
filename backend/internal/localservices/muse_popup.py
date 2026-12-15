@@ -80,12 +80,15 @@ def read_cookies_browser(create_connection, port, browser_ws_path):
 def read_cookies_page(create_connection, opener, port):
     with opener.open(f"http://127.0.0.1:{port}/json/list", timeout=3) as response:
         pages = [p for p in json.load(response) if p.get("type") == "page"]
-    page = next((p for p in pages if "muse.ai" in (p.get("url") or "").lower()), None)
+    page = next((p for p in pages if "muse.ai" in (p.get("url") or "").lower()), None) or (pages[0] if pages else None)
     if not page or not page.get("id"):
         return {}, {}, bool(pages)
     ws = create_connection(f"ws://127.0.0.1:{port}/devtools/page/{page['id']}", timeout=4, suppress_origin=True)
     try:
-        res = cdp_call(ws, 1, "Network.getCookies", {"urls": ["https://muse.ai/", "https://www.muse.ai/"]})
+        try:
+            res = cdp_call(ws, 1, "Network.getAllCookies")
+        except Exception:
+            res = cdp_call(ws, 2, "Network.getCookies", {"urls": ["https://muse.ai/", "https://www.muse.ai/", "https://app.muse.ai/"]})
         found, exp = extract_hatch_cookies(res.get("cookies", []))
         return found, exp, True
     finally:
@@ -100,7 +103,8 @@ def run():
         emit("failed", reason="chrome_missing")
         return
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with tempfile.TemporaryDirectory(prefix="cineloom-muse-") as profile:
+    uploaded = False
+    with tempfile.TemporaryDirectory(prefix="cineloom-muse-", ignore_cleanup_errors=True) as profile:
         child = subprocess.Popen([
             chrome, "--user-data-dir=" + profile, "--remote-debugging-port=0",
             "--remote-debugging-address=127.0.0.1", "--remote-allow-origins=*",
@@ -152,13 +156,15 @@ def run():
                                     cookies, expires = settled_cookies, settled_expires
                             except Exception:
                                 pass
+                        uploaded = True
                         emit("uploading", cookies=cookies, expires=expires)
                         return
                 except Exception:
                     # Transient CDP / WebSocket disconnects during OAuth redirects must not abort login.
                     pass
                 stopped.wait(1)
-            emit("failed", reason="window_closed_or_expired")
+            if not uploaded:
+                emit("failed", reason="window_closed_or_expired")
         finally:
             if child.poll() is None:
                 child.terminate()
@@ -166,7 +172,10 @@ def run():
                     child.wait(timeout=4)
                 except subprocess.TimeoutExpired:
                     child.kill()
-                    child.wait()
+                    try:
+                        child.wait(timeout=2)
+                    except Exception:
+                        pass
 
 
 threading.Thread(target=wait_for_cancel, daemon=True).start()
