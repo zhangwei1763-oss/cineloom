@@ -268,9 +268,13 @@ func (m *Manager) runMuseInstall(ctx context.Context, job *museInstallJob) {
 	}
 
 	logPath := m.logFilePath(ServiceMuse)
-	uvEnv := append(os.Environ(),
+	uvEnvBase := appendDetectedProxyEnv(append(os.Environ(),
 		"UV_CACHE_DIR="+filepath.Join(installRoot, "uv-cache"),
 		"UV_PYTHON_INSTALL_DIR="+filepath.Join(m.dataDir, "local-services", "uv-python"),
+		"UV_HTTP_TIMEOUT=180",
+	))
+	uvEnvMirror := append(append([]string{}, uvEnvBase...),
+		"UV_DEFAULT_INDEX=https://mirrors.aliyun.com/pypi/simple/",
 	)
 
 	// Step 2: Create standalone Python 3.10 venv
@@ -282,7 +286,7 @@ func (m *Manager) runMuseInstall(ctx context.Context, job *museInstallJob) {
 		s.Percent = 25
 	})
 	if !isFile(venvPython) {
-		if err := runCommandLogged(ctx, uvBin, []string{"venv", "--python", "3.10", venvDir}, installRoot, uvEnv, logPath); err != nil {
+		if err := runCommandLogged(ctx, uvBin, []string{"venv", "--python", "3.10", venvDir}, installRoot, uvEnvBase, logPath); err != nil {
 			if errors.Is(err, context.Canceled) {
 				return
 			}
@@ -297,16 +301,22 @@ func (m *Manager) runMuseInstall(ctx context.Context, job *museInstallJob) {
 		s.Status = "installing_deps"
 		s.Phase = "installing_deps"
 		s.CurrentFile = "requirements.txt"
-		s.Message = "正在安装 Muse2API 依赖包（首次约需 1～2 分钟）…"
+		s.Message = "正在安装 Muse2API 依赖包（已启用国内镜像加速）…"
 		s.Percent = 50
 	})
-	if err := runCommandLogged(ctx, uvBin, []string{"pip", "install", "--python", venvPython, "-r", reqPath}, museDir, uvEnv, logPath); err != nil {
+	musePipArgs := []string{"pip", "install", "--python", venvPython, "-r", reqPath}
+	if err := runCommandLogged(ctx, uvBin, musePipArgs, museDir, uvEnvMirror, logPath); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return
 		}
-		finalStatus.Error = err.Error()
-		finalStatus.Message = "安装 Muse2API 依赖失败：" + err.Error()
-		return
+		if fallbackErr := runCommandLogged(ctx, uvBin, musePipArgs, museDir, uvEnvBase, logPath); fallbackErr != nil {
+			if errors.Is(fallbackErr, context.Canceled) {
+				return
+			}
+			finalStatus.Error = fallbackErr.Error()
+			finalStatus.Message = "安装 Muse2API 依赖失败：" + fallbackErr.Error()
+			return
+		}
 	}
 
 	// Step 4: Save config & start Muse2API
