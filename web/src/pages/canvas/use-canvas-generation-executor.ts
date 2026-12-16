@@ -18,7 +18,8 @@ import { buildTextRewritePrompt } from "@/lib/prompts";
 import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { navigateToSettings } from "@/lib/settings-navigation";
-import { audioSubmissionCompatibilityError, modelGroupReferenceLimits, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
+import { audioSubmissionCompatibilityError, modelGroupReferenceLimits, modelRequestOptions, resolvedAudioSpeechProfile, type ModelRequirements } from "@/lib/model-selection";
+import { listLocalTTSVoices } from "@/services/api/local-tts";
 import { referencedAssetIdsInPrompt } from "@/lib/canvas/canvas-resource-references";
 import type { Skill } from "@/services/api/skills";
 import { skillRuntime } from "@/services/skill-runtime";
@@ -439,6 +440,33 @@ export function useCanvasGenerationExecutor({
                         if (!effectivePrompt && (mode === "text" || mode === "audio")) {
                             reportError(new Error("请输入生成内容"));
                             return;
+                        }
+                        if (mode === "audio") {
+                            const audioModel = generationConfig.model || generationConfig.audioModel || "";
+                            const audioProfile = resolvedAudioSpeechProfile(generationConfig, audioModel);
+                            if (audioProfile.localVoiceLibrary) {
+                                try {
+                                    const { voices } = await listLocalTTSVoices();
+                                    const currentVoice = String(generationConfig.audioVoice || "").trim();
+                                    if (voices.length === 0) {
+                                        reportError(new Error("本地音色库为空，请先在音频设置中导入参考音色"));
+                                        return;
+                                    }
+                                    if (!currentVoice || !voices.some((item) => item.id === currentVoice)) {
+                                        const isCloud = audioModel.includes("voxcpm2-");
+                                        const isPrecise = isCloud && audioModel.endsWith("precise");
+                                        const picked =
+                                            (isPrecise ? voices.find((item) => Boolean(item.cloudDigest) && Boolean(item.promptText?.trim())) : undefined)
+                                            || (isCloud ? voices.find((item) => Boolean(item.cloudDigest)) : undefined)
+                                            || voices[0];
+                                        if (picked?.id) {
+                                            generationConfig = { ...generationConfig, audioVoice: picked.id };
+                                        }
+                                    }
+                                } catch {
+                                    // Best-effort auto-selection; backend validation still guards invalid voices.
+                                }
+                            }
                         }
 
                         if (mode==="audio" && generationConfig.model.endsWith("indextts-voice-clone") && generationConfig.audioInstructions?.trim().startsWith("{")) {

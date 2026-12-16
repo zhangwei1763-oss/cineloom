@@ -99,9 +99,12 @@ const (
 	UnsupportedLocalExecutorTypeMessageFmt = "不支持的本地执行任务类型：%s"
 )
 
+const MaxBatchTaskIDs = 100
+
 type ListOptions struct {
 	Limit      int
 	ProjectID  string
+	IDs        []string
 	ActiveOnly bool
 	AllActive  bool
 }

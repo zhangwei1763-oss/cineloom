@@ -426,6 +426,7 @@ export function CanvasProjectEditorDialogs({
                 onSelectVideo={dialogs.setPreviewNodeId}
                 onClosePreview={() => dialogs.setPreviewNodeId(null)}
                 onSelectPrimaryImage={(nodeId, item) => nodeEditor.switchNodePrimaryHistoryImage(nodeId, item)}
+                onSetBatchPrimary={(child) => onSetPrimaryVersion(child.id)}
                 onRemoveHistoryItem={(nodeId, itemId, discoveredItems) => nodeEditor.removeNodeHistoryImage(nodeId, itemId, discoveredItems)}
                 onSyncDiscoveredHistory={(nodeId, discoveredItems) => nodeEditor.syncDiscoveredNodeHistory(nodeId, discoveredItems)}
                 onApplyImageParameters={(nodeId, patch) => {

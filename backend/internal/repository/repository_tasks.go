@@ -40,7 +40,7 @@ func (r *Repository) Task(id string) (*model.Task, error) {
 
 func (r *Repository) TaskForUser(userID string, id string) (*model.Task, error) {
 	var task model.Task
-	if err := r.db.First(&task, "id = ? AND user_id = ?", id, userID).Error; err != nil {
+	if err := r.reader().First(&task, "id = ? AND user_id = ?", id, userID).Error; err != nil {
 		return nil, err
 	}
 	return &task, nil

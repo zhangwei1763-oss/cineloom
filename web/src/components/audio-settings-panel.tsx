@@ -72,6 +72,17 @@ export function AudioSettingsPanel({
     const localVoiceExists = isLocalTTS && Boolean(voice) && localVoices.some((item) => item.id === voice);
     const needsLocalVoice = isLocalTTS && localVoicesQuery.isSuccess && localVoices.length > 0 && !localVoiceExists;
 
+    useEffect(() => {
+        if (!needsLocalVoice) return;
+        const preferred =
+            (precise ? localVoices.find((item) => Boolean(item.cloudDigest) && Boolean(item.promptText?.trim())) : undefined)
+            || (cloudVoice ? localVoices.find((item) => Boolean(item.cloudDigest)) : undefined)
+            || localVoices[0];
+        if (preferred?.id) {
+            onConfigChange("audioVoice", preferred.id);
+        }
+    }, [needsLocalVoice, precise, cloudVoice, localVoices, onConfigChange]);
+
     const format = normalizeAudioFormatValue(config.audioFormat, model, profile);
     const speed = normalizeAudioSpeedValue(config.audioSpeed, model, profile);
     const pitch = normalizeAudioPitchValue(config.audioPitch);
@@ -79,7 +90,7 @@ export function AudioSettingsPanel({
     const [playingVoice, setPlayingVoice] = useState<string | null>(() => getPlayingAudioVoiceId());
     const [libraryOpen, setLibraryOpen] = useState(false);
 
-    useEffect(() => () => stopAudioVoicePreview(), []);
+    useEffect(() => () => stopAudioVoicePreview(), [model, voice]);
 
     const isPreviewingCurrentVoice = Boolean(voice && playingVoice === voice);
     const canPreview = isLocalTTS ? localVoiceExists : Boolean(voice);

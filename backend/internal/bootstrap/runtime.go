@@ -51,6 +51,7 @@ type Runtime struct {
 	workspaceLock        *os.File
 	cfg                  Config
 	db                   *gorm.DB
+	readDB               *gorm.DB
 	repo                 *repository.Repository
 	service              *app.Service
 	localApp             *localapp.App
@@ -120,7 +121,13 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 	if err != nil {
 		return nil, err
 	}
+	var readDB *gorm.DB
 	cleanupDB := func() {
+		if readDB != nil {
+			if readSQL, sqlErr := readDB.DB(); sqlErr == nil {
+				_ = readSQL.Close()
+			}
+		}
 		if sqlDB, sqlErr := db.DB(); sqlErr == nil {
 			_ = sqlDB.Close()
 		}
@@ -139,12 +146,18 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 		cleanupDB()
 		return nil, err
 	}
+	if ro, roErr := database.OpenReadOnly(db); roErr != nil {
+		log.Printf("打开只读数据库连接池失败，继续使用单连接读取: %v", roErr)
+	} else {
+		readDB = ro
+	}
 	if err := operations.ReconcileOrphanedMandateReservations(db); err != nil {
 		log.Printf("reconcile_orphaned_mandate_reservations_failed err=%v", err)
 	}
 
 	reportPhase("services", "正在加载本地工作区服务")
 	repo := repository.New(db)
+	repo.SetReadDB(readDB)
 	repo.SetSingleProcess(cfg.Profile == ProfileDesktop)
 	if cfg.Profile == ProfileDesktop {
 		if err := repo.PauseDepthCapturesAfterRestart(context.Background()); err != nil {
@@ -400,6 +413,7 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 		workspaceLock:    workspaceLock,
 		cfg:              cfg,
 		db:               db,
+		readDB:           readDB,
 		repo:             repo,
 		service:          svc,
 		localApp:         localRoot,
@@ -707,6 +721,13 @@ func (r *Runtime) Close(ctx context.Context) error {
 		}
 		if serviceErr != nil {
 			failures = append(failures, serviceErr)
+		}
+		if r.readDB != nil {
+			if readSQL, err := r.readDB.DB(); err == nil {
+				if err := readSQL.Close(); err != nil {
+					failures = append(failures, err)
+				}
+			}
 		}
 		if sqlDB, err := r.db.DB(); err == nil {
 			if err := sqlDB.Close(); err != nil {

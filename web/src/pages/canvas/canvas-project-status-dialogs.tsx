@@ -1,8 +1,9 @@
 import { Button, Modal } from "antd";
 import { XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
+import { resolveCanvasImageBatchPreview } from "@/lib/canvas/canvas-batch-preview";
 import { TaskDetailItem } from "./canvas-project-feedback";
 import { generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
 import { canRecoverTaskOutcome, readTaskOutcome, taskStopActionKind, taskStopActionLabel } from "@/lib/task-outcome";
@@ -30,6 +31,7 @@ type CanvasProjectStatusDialogsProps = {
     previewNode: CanvasNodeData | null;
     onClosePreview: () => void;
     onSelectPrimaryImage?: (nodeId: string, item: CanvasImageHistoryItem) => Promise<boolean> | boolean | void;
+    onSetBatchPrimary?: (childNode: CanvasNodeData) => void;
     onRemoveHistoryItem?: (nodeId: string, itemId: string, discoveredItems?: CanvasImageHistoryItem[]) => void;
     onSyncDiscoveredHistory?: (nodeId: string, discoveredItems: CanvasImageHistoryItem[]) => void;
     onApplyImageParameters?: (nodeId: string, patch: Partial<CanvasNodeMetadata>) => void;
@@ -39,9 +41,13 @@ type CanvasProjectStatusDialogsProps = {
     onConfirmClear: () => void;
 };
 
-export function CanvasProjectStatusDialogs({ projectId, readOnly, theme, task, taskLogs, taskLoading, taskError, videos, onSelectVideo, previewNode, clearConfirmOpen, onCloseTask, onCancelTask, onRetrieveTask, retrievingTaskId, onClosePreview, onSelectPrimaryImage, onRemoveHistoryItem, onSyncDiscoveredHistory, onApplyImageParameters, onOpenNodeInfo, onCancelClear, onConfirmClear }: CanvasProjectStatusDialogsProps) {
+export function CanvasProjectStatusDialogs({ projectId, readOnly, theme, task, taskLogs, taskLoading, taskError, videos, onSelectVideo, previewNode, clearConfirmOpen, onCloseTask, onCancelTask, onRetrieveTask, retrievingTaskId, onClosePreview, onSelectPrimaryImage, onSetBatchPrimary, onRemoveHistoryItem, onSyncDiscoveredHistory, onApplyImageParameters, onOpenNodeInfo, onCancelClear, onConfirmClear }: CanvasProjectStatusDialogsProps) {
     const config = useEffectiveConfig();
     const previewSource = useResolvedPreviewSource(previewNode);
+    const hasBatchImagePreview = useMemo(
+        () => previewNode?.type === CanvasNodeType.Image && Boolean(resolveCanvasImageBatchPreview(previewNode, videos)),
+        [previewNode, videos],
+    );
     const stopAction = task ? taskStopActionKind(task) : null;
     const stopLabel = stopAction ? taskStopActionLabel(stopAction) : null;
     return (
@@ -100,15 +106,17 @@ export function CanvasProjectStatusDialogs({ projectId, readOnly, theme, task, t
                 <CanvasVideoViewer videos={videos} onSelectNode={onSelectVideo} node={previewNode} onClose={onClosePreview} onOpenNodeInfo={onOpenNodeInfo} />
             ) : null}
 
-            {previewNode?.type === CanvasNodeType.Image && (previewSource || previewNode.metadata?.imageHistory?.length) ? (
+            {previewNode?.type === CanvasNodeType.Image && (previewSource || previewNode.metadata?.storageKey || previewNode.metadata?.imageHistory?.length || hasBatchImagePreview) ? (
                 <CanvasImagePreview
                     src={previewSource}
                     alt={previewNode.title || "图片"}
                     node={previewNode}
+                    batchNodes={videos}
                     projectId={projectId}
                     readOnly={readOnly}
                     onClose={onClosePreview}
                     onSelectPrimary={onSelectPrimaryImage}
+                    onSetBatchPrimary={onSetBatchPrimary}
                     onRemoveHistoryItem={onRemoveHistoryItem}
                     onSyncDiscoveredHistory={onSyncDiscoveredHistory}
                     onApplyParameters={onApplyImageParameters}

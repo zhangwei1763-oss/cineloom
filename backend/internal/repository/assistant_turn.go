@@ -21,7 +21,10 @@ func (r *Repository) assistantTurnDB(tx *gorm.DB) *gorm.DB {
 }
 
 func (r *Repository) AssistantTurnByID(tx *gorm.DB, turnID string) (*model.AssistantTurn, error) {
-	db := r.assistantTurnDB(tx)
+	db := tx
+	if db == nil && r != nil {
+		db = r.reader()
+	}
 	if db == nil {
 		return nil, errors.New("助手回合存储不可用")
 	}
