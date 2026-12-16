@@ -36,6 +36,20 @@ func RegisterLocalTTSRoutes(r *gin.RouterGroup, owners workspaceOwners, store *l
 		}
 		ok(c, gin.H{"ready": true})
 	})
+	group.POST("/acestep/check", func(c *gin.Context) {
+		if !requireTrustedDesktopWritePrincipal(c, "仅桌面应用可检查云端服务") {
+			return
+		}
+		var req struct {
+			Token string `json:"token"`
+		}
+		_ = c.ShouldBindJSON(&req)
+		if err := localtts.CheckAceStep(c.Request.Context(), req.Token); err != nil {
+			failService(c, kernel.BadAuthRequest(err.Error()))
+			return
+		}
+		ok(c, gin.H{"ready": true})
+	})
 	group.PATCH("/voices/:id/vox", func(c *gin.Context) {
 		if !requireTrustedDesktopWritePrincipal(c, "仅桌面应用可授权云端配音") {
 			return

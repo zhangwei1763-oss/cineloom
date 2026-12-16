@@ -30,6 +30,9 @@ const (
 )
 
 type ServiceStatus struct {
+	PortableMode    bool   `json:"portableMode,omitempty"`
+	PortableURL     string `json:"portableUrl,omitempty"`
+	PortableDir     string `json:"portableDir,omitempty"`
 	ID              string `json:"id"`
 	Label           string `json:"label"`
 	State           string `json:"state"`
@@ -46,6 +49,7 @@ type ServiceStatus struct {
 	WeightsReady    *bool  `json:"weightsReady,omitempty"`
 	ModelLoaded     *bool  `json:"modelLoaded,omitempty"`
 	ModelLoading    *bool  `json:"modelLoading,omitempty"`
+	Hardware        string `json:"hardware,omitempty"`
 	Device          string `json:"device,omitempty"`
 	VoicesDirSynced *bool  `json:"voicesDirSynced,omitempty"`
 	PID             int    `json:"pid,omitempty"`
@@ -84,17 +88,17 @@ type Options struct {
 }
 
 type Manager struct {
-	modelBridgeMu  sync.Mutex
-	mu             sync.Mutex
-	dataDir        string
-	voicesDir      string
-	providerConfig *workspace.ProviderConfig
-	cfg            Config
-	slots          map[string]*serviceSlot
-	httpClient     *http.Client
-	startCtx       context.Context
-	startCancel    context.CancelFunc
-	startWg        sync.WaitGroup
+	modelBridgeMu   sync.Mutex
+	mu              sync.Mutex
+	dataDir         string
+	voicesDir       string
+	providerConfig  *workspace.ProviderConfig
+	cfg             Config
+	slots           map[string]*serviceSlot
+	httpClient      *http.Client
+	startCtx        context.Context
+	startCancel     context.CancelFunc
+	startWg         sync.WaitGroup
 	closed          bool
 	museLogin       *museLogin
 	indexttsInstall *indexttsInstallJob
@@ -218,6 +222,9 @@ func applyPatch(dst *ServiceConfig, p ServiceConfigPatch, allowCDP bool) error {
 			return errors.New("CDP 端口需在 1024–65535 之间")
 		}
 		dst.CDPPort = *p.CDPPort
+	}
+	if !allowCDP && p.PortableDir != nil {
+		return configurePortableIndex(dst, *p.PortableDir)
 	}
 	if p.ServiceDir != nil {
 		dst.ServiceDir = strings.TrimSpace(*p.ServiceDir)
@@ -386,7 +393,7 @@ func (m *Manager) startMuse(ctx context.Context, cfg ServiceConfig) error {
 func (m *Manager) startIndexTTS(ctx context.Context, cfg ServiceConfig) error {
 	key, keyErr := resolveOrCreateIndexTTSKey(m.dataDir)
 	if keyErr != nil {
-		m.setSlotError(ServiceIndexTTS, StateError, fmt.Sprintf("准备 IndexTTS2 密钥失败: %v", keyErr))
+		m.setSlotError(ServiceIndexTTS, StateError, fmt.Sprintf("准备 IndexTTS 2.5 密钥失败: %v", keyErr))
 		return keyErr
 	}
 
@@ -394,9 +401,9 @@ func (m *Manager) startIndexTTS(ctx context.Context, cfg ServiceConfig) error {
 	if tcpPortInUse(cfg.Port) {
 		if health, ok := m.probeIndexTTSHealth(ctx, cfg.Port, key); ok {
 			synced := sameDirPath(health.VoicesDir, m.voicesDir)
-			warning := "检测到外部 IndexTTS2 已在运行，当前自动复用（退出应用不会停止外部实例）"
+			warning := "检测到外部 IndexTTS 2.5 已在运行，当前自动复用（退出应用不会停止外部实例）"
 			if !synced && m.voicesDir != "" {
-				warning = "外部 IndexTTS2 正在运行，但其音色目录与软件内置音色库不一致；建议关闭外部终端后在软件内重启 IndexTTS2，以便新导入的音色立即用于合成。"
+				warning = "外部 IndexTTS 2.5 正在运行，但其音色目录与软件内置音色库不一致；建议关闭外部终端后在软件内重启 IndexTTS 2.5，以便新导入的音色立即用于合成。"
 			}
 			m.mu.Lock()
 			slot := m.slots[ServiceIndexTTS]
@@ -408,13 +415,13 @@ func (m *Manager) startIndexTTS(ctx context.Context, cfg ServiceConfig) error {
 			m.ensureIndexTTSChannel(cfg.Port, key)
 			return nil
 		}
-		err := fmt.Errorf("端口 %d 已被其他程序占用，无法启动 IndexTTS2", cfg.Port)
+		err := fmt.Errorf("端口 %d 已被其他程序占用，无法启动 IndexTTS 2.5", cfg.Port)
 		m.setSlotError(ServiceIndexTTS, StatePortConflict, err.Error())
 		return err
 	}
 
 	if cfg.ServiceDir == "" || (!isDir(filepath.Join(cfg.ServiceDir, "indextts")) && !isFile(filepath.Join(cfg.ServiceDir, "api_server.py"))) {
-		err := errors.New("未找到 IndexTTS2 目录，请在「工作区设置 → 本地服务」配置路径")
+		err := errors.New("未找到 IndexTTS 2.5 目录，请在「工作区设置 → 本地服务」配置路径")
 		m.setSlotError(ServiceIndexTTS, StateUnconfigured, err.Error())
 		return err
 	}
@@ -423,7 +430,7 @@ func (m *Manager) startIndexTTS(ctx context.Context, cfg ServiceConfig) error {
 		pythonBin = detectVenvPython(cfg.ServiceDir)
 	}
 	if pythonBin == "" || !isFile(pythonBin) {
-		err := errors.New("未找到 IndexTTS2 Python 虚拟环境，请检查 .venv/bin/python 路径")
+		err := errors.New("未找到 IndexTTS 2.5 解释器，请检查整合包目录或手动指定 Python 路径")
 		m.setSlotError(ServiceIndexTTS, StateUnconfigured, err.Error())
 		return err
 	}
@@ -454,9 +461,12 @@ func (m *Manager) startIndexTTS(ctx context.Context, cfg ServiceConfig) error {
 		"PYTHONDONTWRITEBYTECODE=1",
 	)
 
+	if pythonBin == filepath.Join(filepath.Dir(cfg.ServiceDir), "runtime", "python.exe") {
+		env = append(env, "PYTHONNOUSERSITE=1", "PYTHONHOME="+filepath.Dir(pythonBin), "PYTHONPATH="+cfg.ServiceDir)
+	}
 	child, err := m.spawnChild(ServiceIndexTTS, pythonBin, []string{"-u", scriptPath}, cfg.ServiceDir, env, nonce)
 	if err != nil {
-		m.setSlotError(ServiceIndexTTS, StateError, fmt.Sprintf("启动 IndexTTS2 失败: %v", err))
+		m.setSlotError(ServiceIndexTTS, StateError, fmt.Sprintf("启动 IndexTTS 2.5 失败: %v", err))
 		return err
 	}
 
@@ -465,7 +475,7 @@ func (m *Manager) startIndexTTS(ctx context.Context, cfg ServiceConfig) error {
 		return ok && health.Nonce == nonce
 	}); err != nil {
 		m.stopOwnedChild(ServiceIndexTTS, child)
-		m.setSlotError(ServiceIndexTTS, StateError, fmt.Sprintf("IndexTTS2 启动未就绪: %v", err))
+		m.setSlotError(ServiceIndexTTS, StateError, fmt.Sprintf("IndexTTS 2.5 启动未就绪: %v", err))
 		return err
 	}
 

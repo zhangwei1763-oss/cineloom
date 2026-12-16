@@ -28,10 +28,10 @@ class IndexTTSSpeechTest(unittest.TestCase):
             voice = Path(root) / "fixture.wav"
             voice.write_bytes(b"fake reference")
             cases = [("欢迎使用 CineLoom", "ZHEN"), ("黄油・椰子棒", "ZH"),
-                     ("This is a test.", "EN"), ("今日は晴れです。", "JA")]
+                     ("Hola amigos", "ES"), ("مرحبا", "AR"), ("This is a test.", "EN"), ("今日は晴れです。", "JA")]
             with patch.object(entry, "get_engine", return_value=FakeEngine()):
                 for text, _ in cases:
-                    directory, wav = entry._synthesize_to_file(text, voice, 1.25)
+                    directory, wav = entry._synthesize_to_file(text, voice, 1.25, entry.Controls())
                     try:
                         with wave.open(wav, "rb") as audio:
                             self.assertEqual(audio.getnframes(), 2205)

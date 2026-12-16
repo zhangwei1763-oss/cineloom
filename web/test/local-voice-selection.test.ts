@@ -14,9 +14,11 @@ test("IndexTTS2 keeps library IDs through node rendering and generation", () => 
     const config = { ...defaultConfig, channels: [channel], audioModel: model, audioVoice: "alloy" };
     for (const id of ["qMixed_Ab", "qSecondID", "01"]) {
         const node: CanvasNodeData = { id: "a", title: "配音", type: CanvasNodeType.Audio, position: { x: 0, y: 0 },
-            width: 320, height: 120, metadata: { model, audioVoice: id } };
+            width: 320, height: 120, metadata: { model, audioVoice: id, audioSpeed:"2",audioInstructions: JSON.stringify({lang:"ES",target:4}) } };
         const result = buildGenerationConfig(config, node, "audio");
         expect(result.audioVoice).toBe(id);
+        expect(Number(result.audioSpeed)).toBe(2);
+        expect(backendProviderConfig(result).audioInstructions).toBe(node.metadata?.audioInstructions);
         expect(backendProviderConfig(result).audioVoice).toBe(id);
         expect(normalizeAudioVoiceValue(id, "gpt-4o-mini-tts")).toBe("alloy");
     }

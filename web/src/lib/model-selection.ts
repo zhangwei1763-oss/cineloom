@@ -100,8 +100,11 @@ export function resolvedAudioSpeechProfile(config: AiConfig, model: string): Aud
     if (channel?.id === "cineloom-voxcpm2") {
         return { ...profile, localVoiceLibrary: true, showVoice: true, voices: [], defaultVoice: "", showInstructions: false, showPitch: false, showVolume: false, showSpeed: true, speedMin: 0.75, speedMax: 1.5, formats: [{ value: "wav", label: "WAV" }], defaultFormat: "wav" };
     }
+    if (channel?.id === "cineloom-acestep") {
+        return { ...profile, localVoiceLibrary: false, showVoice: false, voices: [], defaultVoice: "", showInstructions: true, showPitch: false, showVolume: false, showSpeed: false, formats: [{ value: "mp3", label: "MP3" }, { value: "wav", label: "WAV" }], defaultFormat: "mp3" };
+    }
     if (isLocalIndexTTSChannelModel(config, model)) {
-        return { ...profile, localVoiceLibrary: true, showVoice: true, voices: [], defaultVoice: "" };
+        return { ...profile, localVoiceLibrary: true, showVoice: true, voices: [], defaultVoice: "", showInstructions: true, showSpeed:true, speedMin:0.5, speedMax:2, speedOptions:["0.5","0.75","1","1.25","1.5","2"] };
     }
     return profile;
 }

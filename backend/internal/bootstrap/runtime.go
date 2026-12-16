@@ -198,6 +198,7 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 		svc.Vox = localTTSStore
 		localVoicesDir = localTTSStore.VoicesDir()
 	}
+	svc.AceStep = localtts.DefaultAceStep()
 	localSvcMgr := localservices.New(localservices.Options{
 		DataDir:        cfg.DataDir,
 		VoicesDir:      localVoicesDir,

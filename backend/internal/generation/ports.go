@@ -178,8 +178,12 @@ type VideoDownloadCachePort interface {
 type VoiceCloner interface {
 	CloneVox(context.Context, string, string, bool, string) ([]byte, error)
 }
+type MusicGenerator interface {
+	GenerateAceStep(ctx context.Context, prompt, instructions, format, apiKey string, thinking bool) ([]byte, string, error)
+}
 type Runtime struct {
 	Vox               VoiceCloner
+	AceStep           MusicGenerator
 	ReferenceStorage  ReferenceStoragePort
 	Resources         ResourcePort
 	Limits            LimitsPort

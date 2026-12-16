@@ -233,7 +233,7 @@ func applyCanvasTextStreaming(taskType string, input *Input) {
 }
 
 func validatePreparedInput(ctx context.Context, input Input) error {
-	if input.Mode == "audio" && isVoxConfig(input.Config) {
+	if input.Mode == "audio" && (isVoxConfig(input.Config) || isAceStepConfig(input.Config)) {
 		return nil
 	}
 	if ((input.Mode == "image" || input.Mode == "video" || input.Mode == "audio") && managedConnection(input.Config)) || (input.Mode == "video" && IsBeefTVVideoConfig(ctx, input.Config)) {

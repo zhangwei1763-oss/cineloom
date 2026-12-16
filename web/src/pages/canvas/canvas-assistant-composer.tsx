@@ -376,7 +376,7 @@ export function CanvasAssistantComposer({
                                 <div className="canvas-assistant-autoconfirm-menu-head">
                                     <div className="canvas-assistant-autoconfirm-menu-title">执行确认模式</div>
                                     <div className="canvas-assistant-autoconfirm-menu-sub">
-                                        本机 Muse / IndexTTS 默认直接执行；外部第三方模型按此处开关决定是否逐次询问。
+                                        本机 Muse / IndexTTS 2.5 默认直接执行；外部第三方模型按此处开关决定是否逐次询问。
                                     </div>
                                 </div>
                                 <button

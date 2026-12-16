@@ -244,6 +244,7 @@ func (s *Service) applyGenerationRuntime(ctx context.Context, meta generation.Ca
 	}
 	runtime := generation.Runtime{
 		Vox:              s.Vox,
+		AceStep:          s.AceStep,
 		ReferenceStorage: s.newReferenceStoragePort(),
 		Resources:        appResourcePort{service: s},
 		Limits:           appLimitsPort{service: s},

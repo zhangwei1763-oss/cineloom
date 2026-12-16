@@ -149,7 +149,7 @@ export function LocalVoiceLibraryModal({ open, onClose, selectedVoiceId, onSelec
         <AppModal
             open={open}
             zIndex={1200}
-            title="本地 IndexTTS2 音色库 · VoxCPM2"
+            title="本地 IndexTTS 2.5 音色库 · VoxCPM2"
             width="min(680px, calc(100vw - 32px))"
             footer={null}
             onCancel={onClose}
