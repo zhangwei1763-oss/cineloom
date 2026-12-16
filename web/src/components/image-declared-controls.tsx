@@ -95,7 +95,8 @@ export function ImageCustomDimensionsControl({
     onApply: (width: number, height: number) => void;
 }) {
     const [open, setOpen] = useState(false);
-    const [locked, setLocked] = useState(true);
+    const [locked, setLocked] = useState(false);
+    const [ratio, setRatio] = useState(1);
     const [widthDraft, setWidthDraft] = useState(String(activeWidth || 1024));
     const [heightDraft, setHeightDraft] = useState(String(activeHeight || 1024));
 
@@ -103,10 +104,19 @@ export function ImageCustomDimensionsControl({
         if (activeWidth && activeHeight) {
             setWidthDraft(String(activeWidth));
             setHeightDraft(String(activeHeight));
+            setRatio(activeWidth / activeHeight);
         }
     }, [activeWidth, activeHeight]);
 
-    const ratio = activeWidth && activeHeight ? activeWidth / activeHeight : 1;
+    const toggleLock = () => {
+        if (!locked) {
+            const w = Number(widthDraft);
+            const h = Number(heightDraft);
+            if (!(w > 0 && h > 0 && Number.isFinite(w / h))) return;
+            setRatio(w / h);
+        }
+        setLocked(!locked);
+    };
 
     const handleWidthChange = (next: string) => {
         setWidthDraft(next);
@@ -173,7 +183,7 @@ export function ImageCustomDimensionsControl({
                         aria-label={locked ? "解锁宽高比" : "锁定宽高比"}
                         aria-pressed={locked}
                         title={locked ? "已锁定当前比例" : "自由输入宽高"}
-                        onClick={() => setLocked((current) => !current)}
+                        onClick={toggleLock}
                     >
                         {locked ? <Link2 size={13} aria-hidden /> : <Unlink2 size={13} aria-hidden />}
                     </button>

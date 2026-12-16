@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"infinite-canvas/backend/internal/agentops"
+	"infinite-canvas/backend/internal/codexwin"
 )
 
 var (
@@ -137,10 +138,22 @@ func (m *Manager) executable(kind agentops.ClientKind) string {
 	if name == "" || !m.Available() {
 		return ""
 	}
+	if m.windowsCodex(kind) {
+		return codexwin.Find(m.Home).CLI
+	}
 	if path := m.lookup(name); path != "" {
 		return path
 	}
 	return ""
+}
+
+func (m *Manager) windowsCodex(kind agentops.ClientKind) bool {
+	_, native := m.Runner.(execRunner)
+	return runtime.GOOS == "windows" && kind == agentops.ClientKindCodex && native && m.CLIDirs == nil
+}
+
+func (m *Manager) CodexDesktopDetected() bool {
+	return m.Available() && m.windowsCodex(agentops.ClientKindCodex) && codexwin.Find(m.Home).Desktop
 }
 
 func (m *Manager) lookup(name string) string {

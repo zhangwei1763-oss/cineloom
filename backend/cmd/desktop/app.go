@@ -30,49 +30,52 @@ type DesktopRuntimeConfig struct {
 }
 
 type DesktopApp struct {
-	mu                      sync.RWMutex
-	migrationMu             sync.Mutex
-	workspaceLockMu         sync.Mutex
-	batchSaveMu             sync.Mutex
-	autoDownloadMu          sync.Mutex
-	modelImportMu           sync.Mutex
-	mediaClipboardMu        sync.Mutex
-	mediaClipboardPath      string
-	writeMediaClipboard     func(context.Context, string) error
-	batchDirToken           string
-	batchDirPath            string
-	batchDirExpiresAt       time.Time
-	migrating               bool
-	migrationCancel         context.CancelFunc
-	migrationProgress       desktopstorage.Progress
-	referenceUploadProgress model.TaskReferenceProgress
-	closing                 bool
-	storageRoot             string
-	dataDir                 string
-	tempDir                 string
-	downloadsDir            string
-	usePlatformDownloads    bool
-	lastDiagnosticPath      string
-	uncleanPreviousSession  bool
-	lastCrashDiagnosticPath string
-	wailsCtx                context.Context
-	pendingSkillLink        string
-	boot                    desktopBootAttempt
-	openRuntime             func(ctx context.Context, dataDir string, onPhase func(phase, detail string)) (*bootstrap.Runtime, error)
-	chooseSavePath          func(ctx context.Context, fileName string) (string, error)
-	chooseSaveDir           func(ctx context.Context) (string, error)
-	chooseAutoDownloadDir   func(ctx context.Context) (string, error)
-	chooseOpenModelPath     func(ctx context.Context) (string, error)
-	importLocalModelFn      func(sourcePath string) (bootstrap.ImportedLocalModel, error)
-	resolveDownloadsDir     func() string
-	revealFile              func(path string) error
-	openDirectory           func(path string) error
-	copyOwnedMedia          func(resourceID, destPath string) error
-	copyEagleMedia          func(baseURL, itemID, destPath string) error
-	emitReloadEvent         func(ctx context.Context, payload map[string]any)
-	subscribeReloadAck      func(ctx context.Context, onAck func()) func()
-	nativeReloadFn          func(ctx context.Context)
-	gracefulReloadWait      time.Duration
+	explicitQuit, firstHideNotified bool
+	hideWindowFn                    func(context.Context, bool)
+	quitWindowFn                    func(context.Context)
+	mu                              sync.RWMutex
+	migrationMu                     sync.Mutex
+	workspaceLockMu                 sync.Mutex
+	batchSaveMu                     sync.Mutex
+	autoDownloadMu                  sync.Mutex
+	modelImportMu                   sync.Mutex
+	mediaClipboardMu                sync.Mutex
+	mediaClipboardPath              string
+	writeMediaClipboard             func(context.Context, string) error
+	batchDirToken                   string
+	batchDirPath                    string
+	batchDirExpiresAt               time.Time
+	migrating                       bool
+	migrationCancel                 context.CancelFunc
+	migrationProgress               desktopstorage.Progress
+	referenceUploadProgress         model.TaskReferenceProgress
+	closing                         bool
+	storageRoot                     string
+	dataDir                         string
+	tempDir                         string
+	downloadsDir                    string
+	usePlatformDownloads            bool
+	lastDiagnosticPath              string
+	uncleanPreviousSession          bool
+	lastCrashDiagnosticPath         string
+	wailsCtx                        context.Context
+	pendingSkillLink                string
+	boot                            desktopBootAttempt
+	openRuntime                     func(ctx context.Context, dataDir string, onPhase func(phase, detail string)) (*bootstrap.Runtime, error)
+	chooseSavePath                  func(ctx context.Context, fileName string) (string, error)
+	chooseSaveDir                   func(ctx context.Context) (string, error)
+	chooseAutoDownloadDir           func(ctx context.Context) (string, error)
+	chooseOpenModelPath             func(ctx context.Context) (string, error)
+	importLocalModelFn              func(sourcePath string) (bootstrap.ImportedLocalModel, error)
+	resolveDownloadsDir             func() string
+	revealFile                      func(path string) error
+	openDirectory                   func(path string) error
+	copyOwnedMedia                  func(resourceID, destPath string) error
+	copyEagleMedia                  func(baseURL, itemID, destPath string) error
+	emitReloadEvent                 func(ctx context.Context, payload map[string]any)
+	subscribeReloadAck              func(ctx context.Context, onAck func()) func()
+	nativeReloadFn                  func(ctx context.Context)
+	gracefulReloadWait              time.Duration
 }
 
 // Wails reflects every field type reachable from a bound object. Keeping the
@@ -341,6 +344,9 @@ func (a *DesktopApp) startup(ctx context.Context) {
 		operations.SetVideoReviewProgress(func(canvas, stage string) { wailsruntime.EventsEmit(ctx, "cineloom:video-review", canvas, stage) })
 	}
 	a.mu.Unlock()
+	if ctx != nil && ctx.Value("frontend") != nil {
+		installPlatformCloseIntegration(a)
+	}
 	if err := prepareDesktopApp(a); err != nil {
 		log.Printf("启动本地后端失败: %v", err)
 		if ctx != nil && ctx.Value("logger") != nil {
@@ -354,11 +360,13 @@ func (a *DesktopApp) revealWindow() {
 	if err != nil || ctx.Value("frontend") == nil {
 		return
 	}
+	revealPlatformMainWindow()
 	wailsruntime.WindowUnminimise(ctx)
 	wailsruntime.WindowShow(ctx)
 }
 
 func (a *DesktopApp) shutdown(_ context.Context) {
+	teardownPlatformCloseIntegration(a)
 	operations.SetVideoReviewProgress(nil)
 	a.mu.Lock()
 	a.wailsCtx = nil

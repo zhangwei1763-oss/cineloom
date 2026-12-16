@@ -39,7 +39,18 @@ export function skillBlockVisible(messages, recordOrResource) {
 }
 
 export function missingSkillResources(messages, resources = [], contextWindow) {
-  const missing = (resources || []).filter((resource) => !skillBlockVisible(messages, resource));
+  // Keep the newest occurrence of an identical pin; different versions and
+  // hashes are independent. Do not deduplicate incomplete resource records.
+  const seen = new Set();
+  const missing = [...(resources || [])].reverse().filter((resource) => {
+    const pin = resource?.pin || resource || {};
+    if (pin.skillId && pin.versionId && pin.contentHash) {
+      const key = JSON.stringify([pin.skillId, pin.versionId, pin.contentHash]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+    }
+    return !skillBlockVisible(messages, resource);
+  }).reverse();
   return missing.length > 0 ? fitRestoredSkills(missing, contextWindow) : [];
 }
 

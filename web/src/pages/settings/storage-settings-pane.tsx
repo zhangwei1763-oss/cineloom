@@ -1,3 +1,4 @@
+import { CacheSetting } from "@/components/account-settings/native-maintenance";
 import { useEffect, useState } from "react";
 import { App, Button, Input, Switch } from "antd";
 import { DetailDrawer } from "@/components/ui/product/app-drawer";
@@ -246,6 +247,8 @@ export function StorageSettingsPane() {
                         value={<>{usage.previousDir}<small>{cleanupInterrupted ? "原目录可能已部分清理，请保留当前存储目录。" : `可释放约 ${size(usage.previousBytes || 0)}`}</small></>}
                         action={<Button size="small" danger disabled={busy} onClick={cleanup} aria-label="清理原目录，释放磁盘空间">清理</Button>} />}
                     {error && !directoryOpen && errorNotice}
+                    <CacheSetting kind="preview" title="缩略图与海报缓存" />
+                    <CacheSetting kind="temporary" title="生成临时文件" />
                     <StorageRow name="单画布容量上限" value={editingLimit ? <div className="storage-limit">
                         <Input aria-label="单画布容量上限（MB）" autoFocus inputMode="numeric" suffix="MB" value={canvasLimitInput}
                             onChange={(event) => setCanvasLimitInput(event.target.value)} disabled={savingCanvasLimit}

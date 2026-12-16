@@ -90,7 +90,15 @@ func (a manifestAdapter) ParsePoll(_ context.Context, c PollContext, body []byte
 		return PollResult{}, err
 	}
 	result := a.parse(payload, c)
-	return PollResult{TaskID: result.TaskID, Status: result.Status, Result: result.Result, Message: result.Message}, nil
+	return PollResult{
+		TaskID:                 result.TaskID,
+		Status:                 result.Status,
+		Result:                 result.Result,
+		Message:                result.Message,
+		RawStatus:              result.RawStatus,
+		StatusUnrecognized:     result.StatusUnrecognized,
+		UnclaimedErrorEnvelope: result.UnclaimedErrorEnvelope,
+	}, nil
 }
 func (a manifestAdapter) BuildCancel(_ context.Context, c PollContext) (RequestSpec, error) {
 	if a.manifest.Cancel == nil {
@@ -134,6 +142,7 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 		statusText = firstPathValue(payload, response.StatusPaths...)
 	}
 	status := normalizeStatus(statusText)
+	statusUnrecognized := status == ""
 	if status == "" {
 		status = StatusPending
 	}
@@ -143,6 +152,7 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 	}
 	if manifestError(payload, response.ErrorPaths, response.SuccessCodes) {
 		status = StatusFailed
+		statusUnrecognized = false
 	}
 	result := &Result{
 		Text:      manifestResponseString(response.Text, env),
@@ -192,11 +202,20 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 	attachLastFrameMetadata(result.Videos, payload)
 	if status == StatusPending && (result.Text != "" || len(result.Images) > 0 || len(result.Videos) > 0 || len(result.Audios) > 0) {
 		status = StatusSucceeded
+		statusUnrecognized = false
 	}
 	if result.Text == "" && result.Reasoning == "" && len(result.Images) == 0 && len(result.Videos) == 0 && len(result.Audios) == 0 {
 		result = nil
 	}
-	return CreateResult{TaskID: id, Status: status, Result: result, Message: message}
+	return CreateResult{
+		TaskID:                 id,
+		Status:                 status,
+		Result:                 result,
+		Message:                message,
+		RawStatus:              strings.TrimSpace(statusText),
+		StatusUnrecognized:     statusUnrecognized,
+		UnclaimedErrorEnvelope: len(response.ErrorPaths) == 0 && len(response.SuccessCodes) == 0,
+	}
 }
 
 func buildManifestOperation(operation ManifestOperation, auth ManifestAuth, request GenerationRequest, taskID string, extras ...map[string]any) (RequestSpec, error) {

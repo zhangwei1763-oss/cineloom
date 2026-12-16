@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { PLAN_MAX_ITEMS, applyPlanUpdate, emptyPlan, planContinuation, publicPlan, renderPlanSection } from './plan.mjs';
-import { fitRestoredSkills, restoredSkillMessage, skillBlockVisible } from './active-skills.mjs';
+import { missingSkillResources, fitRestoredSkills, restoredSkillMessage, skillBlockVisible } from './active-skills.mjs';
 
 const item = (id, status, title = `步骤${id}`) => ({ id, title, status });
 
@@ -69,4 +69,13 @@ describe('active skills', () => {
     expect(fitRestoredSkills([resource('a', 600), resource('b', 600)], 4000).map((r) => r.pin.skillId)).toEqual(['b']);
     expect(fitRestoredSkills([resource('a', 100), resource('b', 100)], 4000).map((r) => r.pin.skillId)).toEqual(['a', 'b']);
   });
+});
+
+test('压缩后相同技能版本仅恢复一次，保留最新副本与不同版本', () => {
+  const first = { pin: { skillId: 'a', versionId: 'v1', contentHash: 'hash1' }, instruction: 'one' };
+  const other = { pin: { ...first.pin, versionId: 'v2', contentHash: 'hash2' }, instruction: 'two' };
+  const latest = { ...first };
+  const restored = missingSkillResources([], [first, other, latest], 4000);
+  expect(restored).toEqual([other, latest]);
+  expect(restored[1]).toBe(latest);
 });

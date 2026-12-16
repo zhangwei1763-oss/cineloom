@@ -53,6 +53,9 @@ export type DesktopUpdateState = {
 };
 
 export type DesktopRuntimeBinding = {
+    BackgroundOnClose?: () => Promise<boolean>;
+    SetBackgroundOnClose?: (on: boolean) => Promise<void>;
+    ReviewCache?: (kind: string, digest: string) => Promise<{count: number; bytes: number; digest: string}>;
     ConsumeSkillLink?: () => Promise<string>;
     OpenPartnerKeysURL?: (partnerId: string) => Promise<void>;
     OpenSkillMarketURL?: (url: string) => Promise<void>;

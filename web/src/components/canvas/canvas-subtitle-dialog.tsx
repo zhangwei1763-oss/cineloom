@@ -1,6 +1,8 @@
+import { SubtitleTimeInput } from "./subtitle-time-input";
+import { MIN_CLIP_DURATION_MS } from "@/lib/timeline/timeline-view";
 import "./canvas-media-editors.css";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { App, Button, Dropdown, Input, InputNumber, Progress } from "antd";
+import { App, Button, Dropdown, Input, Progress } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { SubtitleStylePanel } from "./canvas-subtitle-style-panel";
 import { Captions, FileDown, FileUp, ListPlus, LoaderCircle, Plus, Scissors, Sparkles, Trash2 } from "lucide-react";
@@ -371,9 +373,35 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                                     {idx + 1}
                                 </span>
                                 <div className="subtitle-editor-timing">
-                                    <InputNumber size="small" disabled={busy} min={0} step={100} value={entry.startMs} onChange={(startMs) => updateEntry(idx, { startMs: startMs ?? 0 })} aria-label={`第 ${idx + 1} 条开始时间（毫秒）`} />
+                                    <SubtitleTimeInput
+                                        targetKey={`${node.id}:${entry.index}:${idx}:start`}
+                                        disabled={busy}
+                                        precision={0}
+                                        step={100}
+                                        value={entry.startMs}
+                                        ariaLabel={`第 ${idx + 1} 条开始时间（毫秒）`}
+                                        onCommit={(nextStart) => {
+                                            const startMs = Math.max(0, Math.round(nextStart));
+                                            const patch: Partial<SrtEntry> = { startMs };
+                                            if (entry.endMs < startMs + MIN_CLIP_DURATION_MS) {
+                                                patch.endMs = startMs + MIN_CLIP_DURATION_MS;
+                                            }
+                                            updateEntry(idx, patch);
+                                        }}
+                                    />
                                     <span className="text-xs opacity-40">→</span>
-                                    <InputNumber size="small" disabled={busy} min={0} step={100} value={entry.endMs} onChange={(endMs) => updateEntry(idx, { endMs: endMs ?? 0 })} aria-label={`第 ${idx + 1} 条结束时间（毫秒）`} />
+                                    <SubtitleTimeInput
+                                        targetKey={`${node.id}:${entry.index}:${idx}:end`}
+                                        disabled={busy}
+                                        precision={0}
+                                        step={100}
+                                        value={entry.endMs}
+                                        ariaLabel={`第 ${idx + 1} 条结束时间（毫秒）`}
+                                        onCommit={(nextEnd) => {
+                                            const endMs = Math.max(entry.startMs + MIN_CLIP_DURATION_MS, Math.round(nextEnd));
+                                            updateEntry(idx, { endMs });
+                                        }}
+                                    />
                                 </div>
                                 <div className="ml-auto flex gap-1.5">
                                     <button

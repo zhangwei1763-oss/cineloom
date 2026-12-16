@@ -1,3 +1,4 @@
+import { SubtitleTimeInput } from "./subtitle-time-input";
 import type { ReactNode } from "react";
 import { Button, Input, InputNumber, Progress, Select } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
@@ -265,23 +266,23 @@ export function CanvasTimelineInspector({
                             onChange={(event) => onUpdateClip(selectedSubtitleClip.id, { text: event.target.value })}
                         />
                         <div className="flex shrink-0 items-center gap-1.5 text-xs leading-[18px] tabular-nums">
-                            <InputNumber
-                                size="small"
-                                min={0}
+                            <SubtitleTimeInput
+                                targetKey={`${selectedSubtitleClip.id}:start`}
+                                precision={0}
                                 step={100}
-                                aria-label="字幕起点"
+                                ariaLabel="字幕起点"
                                 value={selectedSubtitleClip.startMs}
-                                onChange={(startMs) => onUpdateClip(selectedSubtitleClip.id, { startMs: startMs ?? 0 })}
+                                onCommit={(startMs) => onUpdateClip(selectedSubtitleClip.id, { startMs: Math.max(0, Math.round(startMs)) })}
                                 className="w-24"
                             />
                             <span style={{ color: theme.node.muted }}>→</span>
-                            <InputNumber
-                                size="small"
-                                min={0}
+                            <SubtitleTimeInput
+                                targetKey={`${selectedSubtitleClip.id}:end`}
+                                precision={0}
                                 step={100}
-                                aria-label="字幕终点"
+                                ariaLabel="字幕终点"
                                 value={selectedSubtitleClip.startMs + selectedSubtitleClip.durationMs}
-                                onChange={(endMs) => onUpdateClip(selectedSubtitleClip.id, { durationMs: Math.max(MIN_CLIP_DURATION_MS, (endMs ?? 0) - selectedSubtitleClip.startMs) })}
+                                onCommit={(endMs) => onUpdateClip(selectedSubtitleClip.id, { durationMs: Math.max(MIN_CLIP_DURATION_MS, Math.round(endMs) - selectedSubtitleClip.startMs) })}
                                 className="w-24"
                             />
                             <span style={{ color: theme.node.muted }}>毫秒</span>
