@@ -24,8 +24,25 @@ func isAceStepConfig(c Config) bool {
 	return strings.TrimRight(c.BaseURL, "/") == "https://ace-music-ace-step-v1-5.hf.space/gradio_api" && (c.Model == "acestep-v15-turbo" || c.Model == "acestep-v15-thinking")
 }
 
+func isOpenAIPresetVoice(voice string) bool {
+	switch strings.ToLower(strings.TrimSpace(voice)) {
+	case "", "alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse", "marin", "cedar":
+		return true
+	default:
+		return false
+	}
+}
+
 func RunAudioTask(ctx context.Context, input Input) (map[string]interface{}, error) {
-	if strings.EqualFold(strings.TrimSpace(input.Config.InterfaceType), "indextts-local-speech") {
+	isIndexTTS := strings.EqualFold(strings.TrimSpace(input.Config.InterfaceType), "indextts-local-speech")
+	if isIndexTTS {
+		if isOpenAIPresetVoice(input.Config.AudioVoice) {
+			return nil, RequestPreparationError{Cause: PreparationUserError{
+				Category: CategoryInvalidParams,
+				Reason:   "参考音色不存在或未选择本地音色",
+				Action:   "请在音频设置中选择或导入本地参考音色后重试",
+			}}
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -97,7 +114,15 @@ func RunAudioTask(ctx context.Context, input Input) (map[string]interface{}, err
 			Action:   "请在设置中启用对应协议插件或切换模型后重试",
 		}}
 	}
-	return RunDeclarativeProtocolTask(ctx, input)
+	result, err := RunDeclarativeProtocolTask(ctx, input)
+	if err != nil && isIndexTTS && strings.Contains(err.Error(), "参考音色不存在") {
+		return nil, RequestPreparationError{Cause: PreparationUserError{
+			Category: CategoryInvalidParams,
+			Reason:   "参考音色不存在或已被删除",
+			Action:   "请在音频设置中导入或重新选择本地参考音色后重试",
+		}}
+	}
+	return result, err
 }
 
 // Frozen managed tasks retain their old speech wire; new admissions use media-v1.

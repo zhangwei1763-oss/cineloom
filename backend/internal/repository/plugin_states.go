@@ -102,7 +102,7 @@ func (r *Repository) UserPluginState(userID string, pluginID string) (*model.Use
 
 func (r *Repository) UserPluginStates(userID string) ([]model.UserPluginState, error) {
 	var states []model.UserPluginState
-	err := r.db.Where("user_id = ?", userID).Order("plugin_id asc").Find(&states).Error
+	err := r.reader().Where("user_id = ?", userID).Order("plugin_id asc").Find(&states).Error
 	return states, err
 }
 

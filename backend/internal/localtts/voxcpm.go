@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"infinite-canvas/backend/internal/desktopnet"
 	"infinite-canvas/backend/internal/mediatools"
 	"io"
 	"mime/multipart"
@@ -28,8 +29,18 @@ const voxOrigin = "https://openbmb-voxcpm-demo.hf.space"
 const api = "/gradio_api"
 const VoxBaseURL = voxOrigin + api
 
+func newCloudSpaceHTTPClient() *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = desktopnet.Proxy
+	return &http.Client{
+		Transport:     tr,
+		Timeout:       4 * time.Minute,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
 var voxSlot = make(chan struct{}, 1)
-var voxClient = &http.Client{Timeout: 4 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var voxClient = newCloudSpaceHTTPClient()
 
 type voxAPI struct{ origin string }
 
@@ -64,10 +75,13 @@ func (v voxAPI) request(ctx context.Context, path, kind string, body []byte, lim
 }
 func CheckVox(ctx context.Context) error { return (voxAPI{voxOrigin}).check(ctx) }
 func (v voxAPI) check(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	checkCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	b, e := v.request(ctx, api+"/info", "", nil, 2<<20)
+	b, e := v.request(checkCtx, api+"/info", "", nil, 2<<20)
 	if e != nil {
+		if ctx.Err() == nil && errors.Is(e, context.DeadlineExceeded) {
+			return errors.New("VoxCPM2 服务连接超时，请检查网络代理或稍后重试")
+		}
 		return e
 	}
 	var info struct {

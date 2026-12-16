@@ -26,7 +26,7 @@ const (
 var (
 	aceQuotaPattern = regexp.MustCompile(`([0-9]{1,6})s requested vs\. ([0-9]{1,6})s left`)
 	aceStepSlot     = make(chan struct{}, 1)
-	aceStepClient   = &http.Client{Timeout: 4 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	aceStepClient   = newCloudSpaceHTTPClient()
 	aceDurationExpr = regexp.MustCompile(`(?i)(?:duration|dur|sec|seconds|时长|长度)\s*[:=：]?\s*(\d{1,3})\s*(?:s|sec|秒)?|\b(\d{2,3})\s*(?:s|sec|秒)\b`)
 )
 

@@ -2,6 +2,8 @@ import { clampVisualTransitions, effectiveClipSpeed } from "@/lib/timeline/timel
 import { MIN_CLIP_DURATION_MS } from "@/lib/timeline/timeline-view";
 import type { TimelineClip, TimelineProject, TimelineTrack } from "@/types/timeline";
 
+export const MANUAL_SUBTITLE_NODE_ID = "timeline-manual-subtitle";
+
 const RIPPLE_ELIGIBLE_TRACK_KINDS = new Set<TimelineTrack["kind"]>(["video", "image", "audio"]);
 
 export function resolveFrameStepMs(fps?: number): number {

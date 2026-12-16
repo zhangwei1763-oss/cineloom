@@ -4,6 +4,15 @@
 import type { CanvasNodeData } from "@/types/canvas";
 import type { TimelineClip, TimelineTrack } from "@/types/timeline";
 
+export function resolveNodeTimelineClipTitle(node: CanvasNodeData): string {
+    const fallback = node.type === "video" ? "视频片段" : node.type === "audio" ? "音频片段" : node.type === "image" ? "图片片段" : "片段";
+    const title = node.title?.trim() || "";
+    if (title && !/^(?:视频|音频|图片|新建)?\s*(?:节点|片段)?\s*\d*$/.test(title)) return title;
+    const rawPrompt = (node.metadata?.composerContent ?? node.metadata?.prompt ?? "").replace(/\s+/g, " ").trim();
+    if (rawPrompt) return rawPrompt.length > 22 ? `${rawPrompt.slice(0, 22)}…` : rawPrompt;
+    return title || fallback;
+}
+
 export function getTimelineClipTitle(clip: TimelineClip, nodes: CanvasNodeData[]): string {
     return clip.title?.trim() || clip.directMedia?.title?.trim()
         || nodes.find(node => node.id === clip.nodeId)?.title?.trim()

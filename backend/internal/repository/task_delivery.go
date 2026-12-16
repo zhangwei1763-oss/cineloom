@@ -70,7 +70,7 @@ func (r *Repository) GenerationOutputResultsForTasks(taskIDs []string) ([]model.
 		return nil, nil
 	}
 	var results []model.Result
-	err := r.db.Where("task_id IN ? AND kind = ?", taskIDs, generationOutputResultKind).Order("task_id asc, id asc").Find(&results).Error
+	err := r.reader().Where("task_id IN ? AND kind = ?", taskIDs, generationOutputResultKind).Order("task_id asc, id asc").Find(&results).Error
 	return results, err
 }
 

@@ -221,14 +221,21 @@ func (s *Store) Import(ctx context.Context, name string, src io.Reader, original
 		return Voice{}, fmt.Errorf("保存音色文件失败: %w", err)
 	}
 
+	var cloudDigest string
+	if durationMs >= 3000 && durationMs <= 10000 {
+		if raw, readErr := os.ReadFile(finalPath); readErr == nil && len(raw) > 0 {
+			cloudDigest = digest(raw)
+		}
+	}
 	created := Voice{
-		ID:         id,
-		Name:       cleanName,
-		FileName:   fileName,
-		DurationMs: durationMs,
-		SizeBytes:  info.Size(),
-		CreatedAt:  time.Now().UTC().Format(time.RFC3339),
-		PreviewURL: previewPathFor(id),
+		ID:          id,
+		Name:        cleanName,
+		FileName:    fileName,
+		DurationMs:  durationMs,
+		SizeBytes:   info.Size(),
+		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
+		PreviewURL:  previewPathFor(id),
+		CloudDigest: cloudDigest,
 	}
 	voices = append([]Voice{created}, voices...)
 	if err := s.saveMetadataLocked(voices); err != nil {
