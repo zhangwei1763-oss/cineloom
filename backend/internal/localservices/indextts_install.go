@@ -81,7 +81,7 @@ func (m *Manager) CancelIndexTTSInstall() IndexTTSInstallStatus {
 	if m.indexttsInstall.cancel != nil {
 		m.indexttsInstall.cancel()
 		m.indexttsInstall.status.Status = "cancelled"
-		m.indexttsInstall.status.Message = "已取消 IndexTTS2 下载与安装"
+		m.indexttsInstall.status.Message = "已取消 IndexTTS 2.5 下载与安装"
 	}
 	return m.indexttsInstall.status
 }
@@ -93,9 +93,12 @@ func (m *Manager) StartIndexTTSInstall() (IndexTTSInstallStatus, error) {
 		return IndexTTSInstallStatus{}, kernel.NewAppError(503, "应用正在关闭")
 	}
 	if strings.TrimSpace(m.dataDir) == "" {
-		return IndexTTSInstallStatus{}, kernel.NewAppError(503, "未配置本地数据目录，无法安装 IndexTTS2")
+		return IndexTTSInstallStatus{}, kernel.NewAppError(503, "未配置本地数据目录，无法安装 IndexTTS 2.5")
 	}
 	if m.indexttsInstall != nil && m.indexttsInstall.cancel != nil {
+		if m.indexttsInstall.status.Status == "cancelled" {
+			return m.indexttsInstall.status, kernel.BadAuthRequest("上一次安装正在停止，请稍后重试")
+		}
 		return m.indexttsInstall.status, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -103,7 +106,7 @@ func (m *Manager) StartIndexTTSInstall() (IndexTTSInstallStatus, error) {
 		status: IndexTTSInstallStatus{
 			Status:  "preparing",
 			Phase:   "preparing",
-			Message: "正在准备 IndexTTS2 安装环境…",
+			Message: "正在准备 IndexTTS 2.5 安装环境…",
 		},
 		cancel: cancel,
 		done:   make(chan struct{}),
@@ -138,11 +141,11 @@ func (m *Manager) setIndexTTSInstallStatus(job *indexttsInstallJob, update func(
 func loadIndexTTSManifests() (map[string]indexttsArtifact, []indexttsArtifact, error) {
 	var runtimeMap map[string]indexttsArtifact
 	if err := json.Unmarshal(indexttsRuntimeManifestRaw, &runtimeMap); err != nil {
-		return nil, nil, fmt.Errorf("解析 IndexTTS2 运行时清单失败: %w", err)
+		return nil, nil, fmt.Errorf("解析 IndexTTS 2.5 运行时清单失败: %w", err)
 	}
 	var weights []indexttsArtifact
 	if err := json.Unmarshal(indexttsWeightsManifestRaw, &weights); err != nil {
-		return nil, nil, fmt.Errorf("解析 IndexTTS2 权重清单失败: %w", err)
+		return nil, nil, fmt.Errorf("解析 IndexTTS 2.5 权重清单失败: %w", err)
 	}
 	return runtimeMap, weights, nil
 }
@@ -169,7 +172,7 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 	finalStatus := IndexTTSInstallStatus{
 		Status:  "failed",
 		Phase:   "failed",
-		Message: "IndexTTS2 安装未完成",
+		Message: "IndexTTS 2.5 安装未完成",
 	}
 	defer func() {
 		m.mu.Lock()
@@ -194,14 +197,14 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 	platformKey := runtime.GOOS + "/" + runtime.GOARCH
 	uvSpec, ok := runtimeMap[platformKey]
 	if !ok {
-		msg := fmt.Sprintf("当前系统架构（%s）暂不支持一键下载，请展开路径配置手动指定 IndexTTS2 目录", platformKey)
+		msg := fmt.Sprintf("当前系统架构（%s）暂不支持一键下载，请展开路径配置手动指定 IndexTTS 2.5 目录", platformKey)
 		finalStatus.Error = msg
 		finalStatus.Message = msg
 		return
 	}
 	engineSpec, ok := runtimeMap["engine"]
 	if !ok {
-		msg := "缺少 IndexTTS2 引擎下载清单"
+		msg := "缺少 IndexTTS 2.5 引擎下载清单"
 		finalStatus.Error = msg
 		finalStatus.Message = msg
 		return
@@ -212,7 +215,7 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 	for _, dir := range []string{installRoot, binDir, engineDir, checkpointsDir, downloadsDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			finalStatus.Error = err.Error()
-			finalStatus.Message = "创建 IndexTTS2 安装目录失败"
+			finalStatus.Message = "创建 IndexTTS 2.5 安装目录失败"
 			return
 		}
 	}
@@ -223,11 +226,11 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 		},
 	}
 
-	// Step 1: Download & extract uv + IndexTTS2 engine source
+	// Step 1: Download & extract uv + IndexTTS 2.5 engine source
 	m.setIndexTTSInstallStatus(job, func(s *IndexTTSInstallStatus) {
 		s.Status = "downloading_runtime"
 		s.Phase = "downloading_runtime"
-		s.Message = "正在下载独立 Python 管理工具（uv）与 IndexTTS2 引擎源码…"
+		s.Message = "正在下载独立 Python 管理工具（uv）与 IndexTTS 2.5 引擎源码…"
 		s.Percent = 2
 	})
 
@@ -273,12 +276,12 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 				return
 			}
 			finalStatus.Error = err.Error()
-			finalStatus.Message = "下载 IndexTTS2 引擎源码失败：" + err.Error()
+			finalStatus.Message = "下载 IndexTTS 2.5 引擎源码失败：" + err.Error()
 			return
 		}
 		if err := extractZipStripRoot(engineZipPath, engineDir); err != nil {
 			finalStatus.Error = err.Error()
-			finalStatus.Message = "解压 IndexTTS2 引擎源码失败：" + err.Error()
+			finalStatus.Message = "解压 IndexTTS 2.5 引擎源码失败：" + err.Error()
 			return
 		}
 	}
@@ -287,12 +290,13 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 	m.setIndexTTSInstallStatus(job, func(s *IndexTTSInstallStatus) {
 		s.Status = "installing_deps"
 		s.Phase = "installing_deps"
-		s.CurrentFile = "Python 3.10 + IndexTTS2 依赖"
-		s.Message = "正在准备独立 Python 环境并安装 IndexTTS2 依赖（含 PyTorch，已启用国内镜像加速）…"
+		s.CurrentFile = "Python 3.10 + IndexTTS 2.5 依赖"
+		s.Message = "正在准备独立 Python 环境并安装 IndexTTS 2.5 依赖（含 PyTorch，已启用国内镜像加速）…"
 		s.Percent = 14
 	})
 
 	uvEnvBase := appendDetectedProxyEnv(append(os.Environ(),
+		"UV_PYTHON_PREFERENCE=only-managed",
 		"UV_PYTHON_INSTALL_DIR="+filepath.Join(installRoot, "python"),
 		"UV_CACHE_DIR="+filepath.Join(installRoot, "uv-cache"),
 		"UV_LINK_MODE=copy",
@@ -310,14 +314,14 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 		}
 		// Fallback to official PyPI / PyTorch indexes if China mirror fails.
 		m.setIndexTTSInstallStatus(job, func(s *IndexTTSInstallStatus) {
-			s.Message = "国内镜像拉取未成功，正在自动切换官方源安装 IndexTTS2 依赖…"
+			s.Message = "国内镜像拉取未成功，正在自动切换官方源安装 IndexTTS 2.5 依赖…"
 		})
 		if fallbackErr := runCommandLogged(ctx, uvBin, syncArgs, engineDir, uvEnvBase, m.logFilePath(ServiceIndexTTS)); fallbackErr != nil {
 			if errors.Is(fallbackErr, context.Canceled) {
 				return
 			}
 			finalStatus.Error = fallbackErr.Error()
-			finalStatus.Message = "安装 IndexTTS2 Python 依赖失败，请查看日志：" + fallbackErr.Error()
+			finalStatus.Message = "安装 IndexTTS 2.5 Python 依赖失败，请查看日志：" + fallbackErr.Error()
 			return
 		}
 	}
@@ -368,7 +372,7 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 		s.CompletedFiles = 0
 		s.TotalBytes = totalWeightBytes
 		s.CompletedBytes = 0
-		s.Message = fmt.Sprintf("正在下载 IndexTTS2 模型权重（共 %d 个文件，约 %.1f GB）…", totalFiles, float64(totalWeightBytes)/(1024*1024*1024))
+		s.Message = fmt.Sprintf("正在下载 IndexTTS 2.5 模型权重（共 %d 个文件，约 %.1f GB）…", totalFiles, float64(totalWeightBytes)/(1024*1024*1024))
 		s.Percent = 25
 	})
 
@@ -425,15 +429,18 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 		})
 	}
 
-	// Step 4: Save managed paths to config & start IndexTTS2
+	// Step 4: Save managed paths to config & start IndexTTS 2.5
 	m.setIndexTTSInstallStatus(job, func(s *IndexTTSInstallStatus) {
 		s.Status = "starting"
 		s.Phase = "starting"
 		s.CurrentFile = ""
-		s.Message = "正在保存配置并启动 IndexTTS2 本地服务…"
+		s.Message = "正在保存配置并启动 IndexTTS 2.5 本地服务…"
 		s.Percent = 96
 	})
 
+	if ctx.Err() != nil {
+		return
+	}
 	if _, err := m.UpdateConfig(ConfigPatch{
 		IndexTTS: &ServiceConfigPatch{
 			ServiceDir: &engineDir,
@@ -442,23 +449,26 @@ func (m *Manager) runIndexTTSInstall(ctx context.Context, job *indexttsInstallJo
 		},
 	}); err != nil {
 		finalStatus.Error = err.Error()
-		finalStatus.Message = "保存 IndexTTS2 路径配置失败：" + err.Error()
+		finalStatus.Message = "保存 IndexTTS 2.5 路径配置失败：" + err.Error()
 		return
 	}
 
+	if ctx.Err() != nil {
+		return
+	}
 	if err := m.Start(ctx, ServiceIndexTTS); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return
 		}
 		finalStatus.Error = err.Error()
-		finalStatus.Message = "IndexTTS2 已下载完成，但启动失败：" + err.Error()
+		finalStatus.Message = "IndexTTS 2.5 已下载完成，但启动失败：" + err.Error()
 		return
 	}
 
 	finalStatus = IndexTTSInstallStatus{
 		Status:         "succeeded",
 		Phase:          "succeeded",
-		Message:        "IndexTTS2 已下载并启动就绪",
+		Message:        "IndexTTS 2.5 已下载并启动就绪",
 		CompletedFiles: totalFiles,
 		TotalFiles:     totalFiles,
 		CompletedBytes: totalWeightBytes,

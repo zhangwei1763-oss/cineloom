@@ -21,6 +21,9 @@ export type LocalServiceState =
     | "port_conflict";
 
 export type LocalServiceStatus = {
+    portableMode?: boolean;
+    portableUrl?: string;
+    portableDir?: string;
     id: LocalServiceId;
     label: string;
     state: LocalServiceState;
@@ -38,6 +41,7 @@ export type LocalServiceStatus = {
     modelLoaded?: boolean;
     modelLoading?: boolean;
     device?: string;
+    hardware?: string;
     voicesDirSynced?: boolean;
     pid?: number;
     lastError?: string;
@@ -67,7 +71,7 @@ export type LocalServicesSnapshot = {
 
 export type LocalServiceConfigPatch = {
     muse2api?: Partial<LocalServiceConfigItem>;
-    indextts2?: Partial<LocalServiceConfigItem>;
+    indextts2?: Partial<LocalServiceConfigItem> & { portableDir?: string };
 };
 
 export function getLocalServicesStatus(signal?: AbortSignal): Promise<LocalServicesSnapshot> {

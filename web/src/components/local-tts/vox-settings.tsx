@@ -30,14 +30,20 @@ export function voxChannel() {
 export function VoxSettings() {
     const enabled = useConfigStore((s) => s.config.channels.some((c) => c.id === channelId && c.enabled !== false));
     const [busy, setBusy] = useState(false);
+    const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
     const { message } = App.useApp();
     async function check() {
         setBusy(true);
+        setStatus(null);
         try {
             await http.post("/local-tts/vox/check", {}, { timeout: 18000 });
-            message.success("VoxCPM2 接口可用，未提交合成任务");
+            const text = "连接成功：VoxCPM2 接口可用，未提交合成任务";
+            setStatus({ ok: true, text });
+            message.success(text);
         } catch (e) {
-            message.error(e instanceof Error ? e.message : "检查失败");
+            const text = `连接失败：${e instanceof Error ? e.message : "检查失败"}`;
+            setStatus({ ok: false, text });
+            message.error(text);
         } finally {
             setBusy(false);
         }
@@ -53,6 +59,16 @@ export function VoxSettings() {
             <div>
                 <h3>VoxCPM2 · 云端声音克隆</h3>
                 <p>Hugging Face 公开演示服务，可能排队或限额。启用后请在音色库单独授权，再在画布选择快速或精准模型。关闭不取消已提交的任务。</p>
+                {status ? (
+                    <p
+                        role="status"
+                        className="mt-1.5 text-xs font-medium"
+                        style={{ color: status.ok ? "#22c55e" : "#ef4444" }}
+                    >
+                        {status.ok ? "● " : "✕ "}
+                        {status.text}
+                    </p>
+                ) : null}
             </div>
             <Button loading={busy} onClick={check}>
                 检查连接

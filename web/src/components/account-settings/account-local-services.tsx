@@ -1,4 +1,9 @@
+import { AceStepSettings } from "@/components/local-tts/acestep-settings";
 import { VoxSettings } from "@/components/local-tts/vox-settings";
+import { getLocalModelConfig } from "@/services/api/workspace";
+import { localWorkspaceConfig } from "@/lib/user-session";
+import { normalizeConfigSnapshot, useConfigStore } from "@/stores/use-config-store";
+import { flushModelConfig, getModelConfigPersistenceState, acceptExternalModelConfig, withoutModelConfigAutosave } from "@/services/model-config-repository";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Progress, Switch } from "antd";
 import { Download, ExternalLink, FileAudio, FileText, Play, RefreshCw, RotateCw, Square } from "lucide-react";
@@ -44,6 +49,8 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
     const { message } = App.useApp();
     const queryClient = useQueryClient();
     const [busyService, setBusyService] = useState<string | null>(null);
+    const [portableRoot, setPortableRoot] = useState<string>();
+    const [portableMessage, setPortableMessage] = useState("");
     const [voiceLibraryOpen, setVoiceLibraryOpen] = useState(false);
     const [museAccountsOpen, setMuseAccountsOpen] = useState(false);
     const [logsTarget, setLogsTarget] = useState<LocalServiceId | null>(null);
@@ -106,7 +113,7 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
             if (cur === "succeeded") {
                 void queryClient.invalidateQueries({ queryKey: LOCAL_SERVICES_STATUS_QUERY_KEY });
                 void queryClient.invalidateQueries({ queryKey: LOCAL_TTS_VOICES_QUERY_KEY });
-                message.success(installStatus?.message || "IndexTTS2 已下载并启动就绪");
+                message.success(installStatus?.message || "IndexTTS 2.5 已下载并启动就绪");
             } else if (cur === "failed" && installStatus?.message) {
                 message.error(installStatus.message);
             }
@@ -126,9 +133,9 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
         try {
             const next = await startIndexTTSInstall();
             queryClient.setQueryData(INDEX_TTS_INSTALL_QUERY_KEY, next);
-            message.info("已开始下载并安装 IndexTTS2（约 7 GB，支持断点续传）");
+            message.info("已开始下载并安装 IndexTTS 2.5（约 8.3 GB，支持断点续传）");
         } catch (err) {
-            message.error(err instanceof Error ? err.message : "启动 IndexTTS2 一键下载失败");
+            message.error(err instanceof Error ? err.message : "启动 IndexTTS 2.5 一键下载失败");
         } finally {
             setBusyService(null);
         }
@@ -138,7 +145,7 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
         try {
             const next = await cancelIndexTTSInstall();
             queryClient.setQueryData(INDEX_TTS_INSTALL_QUERY_KEY, next);
-            message.info("已取消 IndexTTS2 下载");
+            message.info("已取消 IndexTTS 2.5 下载");
         } catch (err) {
             message.error(err instanceof Error ? err.message : "取消下载失败");
         }
@@ -191,6 +198,38 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
         );
     };
 
+    const startPortable = async (svc: LocalServiceStatus) => {
+        const root = (portableRoot ?? svc.portableDir ?? "").trim();
+        if (busyService || !root || isInstallingIndexTTS) return;
+        setBusyService(svc.id);
+        setPortableMessage("正在检查目录、解释器和模型权重…");
+        try {
+            await flushModelConfig();
+            const saved = getModelConfigPersistenceState();
+            if (saved.status === "error" || saved.dirty) throw new Error("请先保存模型设置，再启动配音服务。");
+            await updateLocalServicesConfig({ indextts2: { portableDir: root } });
+            setEditingPaths(prev => { const next = {...prev}; delete next.indextts2; return next; });
+            setPortableMessage("正在启动 IndexTTS 2.5…");
+            const status = await startLocalService("indextts2");
+            const live = status.services.find(s => s.id === "indextts2");
+            if (!live?.weightsReady || live.state !== "running") throw new Error(live?.warning || live?.lastError || "服务或权重尚未就绪，请检查日志。");
+            const server = await getLocalModelConfig();
+            const config = localWorkspaceConfig(normalizeConfigSnapshot({ config: server.config }).config);
+            if (!config.channels.some(c => c.id === "local-indextts" && c.enabled !== false)) throw new Error("服务已启动，模型渠道未启用，请检查模型配置。");
+            if (!getModelConfigPersistenceState().dirty) {
+                withoutModelConfigAutosave(() => useConfigStore.getState().replaceConfig(config));
+                acceptExternalModelConfig(config, server.revision);
+            }
+            setPortableRoot(undefined);
+            setPortableMessage("已启动并接入，可在画布音频节点选择本机 IndexTTS。");
+        } catch (e) {
+            setPortableMessage(e instanceof Error ? e.message : "启动失败，请检查整合包目录。");
+        } finally {
+            setBusyService(null);
+            void queryClient.invalidateQueries({queryKey: LOCAL_SERVICES_STATUS_QUERY_KEY});
+        }
+    };
+
     const savePaths = async (svc: LocalServiceStatus) => {
         const draft = editingPaths[svc.id];
         if (!draft) return;
@@ -236,6 +275,7 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
             </div>
 
             <VoxSettings />
+            <AceStepSettings />
             <div className="flex items-center justify-between pt-2">
                 <h3 className="m-0 text-sm font-medium" style={{ color: "var(--user-ink)" }}>
                     自动启动伴生服务
@@ -256,6 +296,8 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                     const isRunning = svc.state === "running" || svc.state === "external";
                     const isBusy = busyService === svc.id || svc.state === "starting";
                     const pathDraft = editingPaths[svc.id];
+                    const portable = svc.id === "indextts2" && svc.portableMode;
+                    const root = portableRoot ?? svc.portableDir ?? "";
                     return (
                         <div
                             key={svc.id}
@@ -281,7 +323,7 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                     </div>
                                     {svc.id === "indextts2" && svc.weightsReady !== undefined ? (
                                         <p className="mt-1 mb-0 text-xs" style={{ color: "var(--user-ink-muted)" }}>
-                                            权重状态：{svc.weightsReady ? "已就绪" : "缺失"} · 推理引擎：
+                                            {svc.hardware && <span className="block">{svc.hardware} · 空闲 5 分钟释放配音模型</span>}权重状态：{svc.weightsReady ? "已就绪" : "缺失"} · 推理引擎：
                                             {svc.modelLoaded ? `已加载（${svc.device || "local"}）` : svc.modelLoading ? "加载中…" : "待首次合成时加载"}
                                         </p>
                                     ) : null}
@@ -373,7 +415,7 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                                     一键安装并启动
                                                 </Button>
                                             ) : null}
-                                            {svc.id === "indextts2" && (svc.state === "unconfigured" || !svc.serviceDir || !svc.pythonPath || svc.weightsReady === false) ? (
+                                            {svc.id === "indextts2" && !portable && (svc.state === "unconfigured" || !svc.serviceDir || !svc.pythonPath || svc.weightsReady === false || installStatus?.status === "cancelled" || installStatus?.status === "failed") ? (
                                                 <Button
                                                     size="small"
                                                     type="primary"
@@ -384,6 +426,7 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                                     一键下载并启动
                                                 </Button>
                                             ) : null}
+                                            {(!portable || (svc.serviceDir && svc.pythonPath && !svc.portableDir && !root && svc.state !== "unconfigured")) && (
                                             <Button
                                                 size="small"
                                                 type={
@@ -399,6 +442,7 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                             >
                                                 启动
                                             </Button>
+                                            )}
                                         </>
                                     ) : (
                                         <>
@@ -449,6 +493,27 @@ export function AccountLocalServicesPane({ enabled }: { enabled: boolean }) {
                                 </div>
                             </div>
 
+                            {portable && (
+                                <div className="mt-3 space-y-2 rounded-lg border p-3 text-xs" style={{borderColor:"var(--user-border)"}}>
+                                    <div className="flex items-center gap-2">
+                                        <strong>Windows 整合包</strong>
+                                        <Button size="small" disabled={!svc.portableUrl} onClick={async () => {
+                                            if (!svc.portableUrl) return;
+                                            try {
+                                                await navigator.clipboard.writeText(svc.portableUrl);
+                                                setPortableMessage("链接已复制，请在浏览器打开并下载整合包。");
+                                            } catch { setPortableMessage("请手动复制：" + svc.portableUrl); }
+                                        }}>{svc.portableUrl ? "复制百度网盘链接" : "网盘链接待发布"}</Button>
+                                    </div>
+                                    {svc.portableUrl && new URL(svc.portableUrl).searchParams.get("pwd") && <p>提取码：<strong>{new URL(svc.portableUrl).searchParams.get("pwd")}</strong>（已包含在链接中）</p>}
+                                    <p>完整解压到空间充足的磁盘，填写包含 engine、runtime、checkpoints 的目录。已有其他环境可用下方路径配置。</p>
+                                    {!isRunning && <div className="flex flex-wrap gap-2">
+                                        <Input className="min-w-48 flex-1" size="small" aria-label="整合包目录" placeholder="整合包目录，例如 D:\CineLoom\IndexTTS2" value={root} disabled={isBusy || isInstallingIndexTTS} onChange={e => {setPortableRoot(e.target.value); setPortableMessage("");}} />
+                                        <Button type="primary" size="small" loading={isBusy} disabled={!root.trim() || isInstallingIndexTTS || Boolean(busyService)} onClick={() => void startPortable(svc)}>一键启动并接入</Button>
+                                    </div>}
+                                    {portableMessage && <p role="status" className="break-all">{portableMessage}</p>}
+                                </div>
+                            )}
                             <details className="mt-3">
                                 <summary className="cursor-pointer text-xs" style={{ color: "var(--user-ink-soft)" }}>
                                     路径配置

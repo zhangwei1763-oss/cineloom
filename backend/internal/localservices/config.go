@@ -54,6 +54,7 @@ type ConfigPatch struct {
 }
 
 type ServiceConfigPatch struct {
+	PortableDir *string `json:"portableDir,omitempty"`
 	AutoStart   *bool   `json:"autoStart,omitempty"`
 	Port        *int    `json:"port,omitempty"`
 	CDPPort     *int    `json:"cdpPort,omitempty"`
@@ -89,13 +90,9 @@ func defaultConfig(dataDir string) Config {
 	ttsModelDir := ""
 	if ttsDir == "" && dataDir != "" {
 		_, _, _, managedEngine, managedPy, managedCheckpoints := managedIndexTTSPaths(dataDir)
-		if isDir(filepath.Join(managedEngine, "indextts")) {
+		if indexManagedComplete(managedEngine, managedPy, managedCheckpoints) {
 			ttsDir = managedEngine
-			if isFile(managedPy) {
-				ttsPy = managedPy
-			} else {
-				ttsPy = detectVenvPython(ttsDir)
-			}
+			ttsPy = managedPy
 			ttsModelDir = managedCheckpoints
 		}
 	} else if ttsDir != "" {
@@ -245,6 +242,12 @@ func loadConfig(dataDir string) Config {
 	}
 	mergeServiceConfig(&cfg.Muse, stored.Muse, DefaultMusePort, DefaultMuseCDPPort)
 	mergeServiceConfig(&cfg.IndexTTS, stored.IndexTTS, DefaultIndexTTSPort, 0)
+	if dataDir != "" {
+		_, _, _, engine, python, weights := managedIndexTTSPaths(dataDir)
+		if cfg.IndexTTS.ServiceDir == engine && cfg.IndexTTS.ModelDir == weights && !indexManagedComplete(engine, python, weights) {
+			cfg.IndexTTS.ServiceDir, cfg.IndexTTS.PythonPath, cfg.IndexTTS.ModelDir = "", "", ""
+		}
+	}
 	return cfg
 }
 

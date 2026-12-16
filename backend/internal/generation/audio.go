@@ -20,6 +20,10 @@ func isVoxConfig(c Config) bool {
 	return strings.TrimRight(c.BaseURL, "/") == "https://openbmb-voxcpm-demo.hf.space/gradio_api" && (c.Model == "voxcpm2-quick" || c.Model == "voxcpm2-precise")
 }
 
+func isAceStepConfig(c Config) bool {
+	return strings.TrimRight(c.BaseURL, "/") == "https://ace-music-ace-step-v1-5.hf.space/gradio_api" && (c.Model == "acestep-v15-turbo" || c.Model == "acestep-v15-thinking")
+}
+
 func RunAudioTask(ctx context.Context, input Input) (map[string]interface{}, error) {
 	if strings.EqualFold(strings.TrimSpace(input.Config.InterfaceType), "indextts-local-speech") {
 		select {
@@ -57,6 +61,22 @@ func RunAudioTask(ctx context.Context, input Input) (map[string]interface{}, err
 			return nil, err
 		}
 		return map[string]any{"mode": "audio", "audio": map[string]any{"dataUrl": DataURL("audio/wav", data), "mimeType": "audio/wav", "format": "wav"}}, nil
+	}
+	aceStepEndpoint := strings.TrimRight(input.Config.BaseURL, "/") == "https://ace-music-ace-step-v1-5.hf.space/gradio_api"
+	if aceStepEndpoint || input.Config.Model == "acestep-v15-turbo" || input.Config.Model == "acestep-v15-thinking" {
+		rt, _ := RuntimeFromContext(ctx)
+		if rt.AceStep == nil || !isAceStepConfig(input.Config) {
+			return nil, errors.New("ACE-Step 渠道不可用，请在桌面端重新启用")
+		}
+		data, mimeType, err := rt.AceStep.GenerateAceStep(ctx, input.Prompt, input.Config.AudioInstructions, input.Config.AudioFormat, input.Config.APIKey, input.Config.Model == "acestep-v15-thinking")
+		if err != nil {
+			return nil, err
+		}
+		audioFmt := "mp3"
+		if mimeType == "audio/wav" {
+			audioFmt = "wav"
+		}
+		return map[string]any{"mode": "audio", "audio": map[string]any{"dataUrl": DataURL(mimeType, data), "mimeType": mimeType, "format": audioFmt}}, nil
 	}
 	if client, unified, err := useManagedMediaEnvelope(ctx, input.Config, "audio"); err != nil {
 		return nil, err

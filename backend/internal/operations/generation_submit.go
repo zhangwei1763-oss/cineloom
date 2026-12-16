@@ -625,6 +625,11 @@ func GenerationTargets(domain Domain, doc map[string]any, ids []string) ([]Gener
 				parameters[key] = fmt.Sprint(v)
 			}
 		}
+		if kind == "audio" && strings.HasSuffix(choice.ModelKey, "indextts-voice-clone") {
+			if err := matchIndexDuration(id, parameters, graph); err != nil {
+				return nil, err
+			}
+		}
 		if kind == "image" {
 			model := choice.ModelKey
 			if i := strings.LastIndex(model, "::"); i >= 0 {
@@ -659,6 +664,20 @@ func GenerationTargets(domain Domain, doc map[string]any, ids []string) ([]Gener
 			return nil, InvalidArg("production_image_count", "整片制作请为每张图片建立独立节点")
 		}
 		rawRefs := graph.references(id, kind)
+		if kind == "audio" && strings.HasSuffix(choice.ModelKey, "indextts-voice-clone") {
+			var controls struct {
+				Match bool `json:"match"`
+			}
+			if json.Unmarshal([]byte(parameters["audioInstructions"]), &controls) == nil && controls.Match {
+				keep := rawRefs[:0]
+				for _, ref := range rawRefs {
+					if dependencyString(nodes[ref], "type") != "video" {
+						keep = append(keep, ref)
+					}
+				}
+				rawRefs = keep
+			}
+		}
 		orderedRefs := uniqueOrderedIDs(rawRefs)
 		refs := make([]string, len(orderedRefs))
 		copy(refs, orderedRefs)

@@ -38,6 +38,7 @@ import (
 
 type Service struct {
 	Vox                     generation.VoiceCloner
+	AceStep                 generation.MusicGenerator
 	canvasWorkflowMu        sync.Mutex
 	canvasWorkflowLoop      bool
 	repo                    *repository.Repository

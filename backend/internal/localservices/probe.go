@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -77,6 +78,7 @@ type indexTTSHealthPayload struct {
 	WhisperReady bool   `json:"whisper_ready"`
 	Loaded       bool   `json:"loaded"`
 	Loading      bool   `json:"loading"`
+	Hardware     string `json:"hardware"`
 	Device       string `json:"device"`
 	Error        string `json:"error"`
 }
@@ -84,18 +86,26 @@ type indexTTSHealthPayload struct {
 func (m *Manager) buildIndexTTSStatus(ctx context.Context, cfg ServiceConfig, slot serviceSlot) ServiceStatus {
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", cfg.Port)
 	st := ServiceStatus{
-		ID:         ServiceIndexTTS,
-		Label:      "IndexTTS2（本地声音克隆）",
-		State:      slot.state,
-		Owned:      slot.owned,
-		AutoStart:  cfg.AutoStart,
-		Port:       cfg.Port,
-		BaseURL:    baseURL,
-		ServiceDir: cfg.ServiceDir,
-		PythonPath: cfg.PythonPath,
-		ModelDir:   cfg.ModelDir,
-		LastError:  slot.lastError,
-		Warning:    slot.warning,
+		ID:           ServiceIndexTTS,
+		PortableMode: runtime.GOOS == "windows",
+		Label:        "IndexTTS 2.5（本地声音克隆）",
+		State:        slot.state,
+		Owned:        slot.owned,
+		AutoStart:    cfg.AutoStart,
+		Port:         cfg.Port,
+		BaseURL:      baseURL,
+		ServiceDir:   cfg.ServiceDir,
+		PythonPath:   cfg.PythonPath,
+		ModelDir:     cfg.ModelDir,
+		LastError:    slot.lastError,
+		Warning:      slot.warning,
+	}
+	if st.PortableMode {
+		st.PortableURL = indexShareURL()
+		root := filepath.Dir(cfg.ServiceDir)
+		if cfg.PythonPath == filepath.Join(root, "runtime", "python.exe") {
+			st.PortableDir = root
+		}
 	}
 	if slot.child != nil && !slot.child.exited && slot.child.cmd != nil && slot.child.cmd.Process != nil {
 		st.PID = slot.child.cmd.Process.Pid
@@ -114,6 +124,7 @@ func (m *Manager) buildIndexTTSStatus(ctx context.Context, cfg ServiceConfig, sl
 		st.ModelLoaded = &ld
 		st.ModelLoading = &lg
 		st.Device = health.Device
+		st.Hardware = health.Hardware
 		st.VoicesDirSynced = &synced
 		if slot.owned && slot.child != nil && !slot.child.exited && health.Nonce == slot.child.nonce {
 			st.State = StateRunning
@@ -123,9 +134,9 @@ func (m *Manager) buildIndexTTSStatus(ctx context.Context, cfg ServiceConfig, sl
 			st.Owned = false
 			st.LastError = health.Error
 			if !synced && m.voicesDir != "" {
-				st.Warning = "外部 IndexTTS2 使用了旧音色目录，请关闭外部终端后在软件内启动以同步内置音色库"
+				st.Warning = "外部 IndexTTS 2.5 使用了旧音色目录，请关闭外部终端后在软件内启动以同步内置音色库"
 			} else {
-				st.Warning = "外部 IndexTTS2 实例正在运行并已接入"
+				st.Warning = "外部 IndexTTS 2.5 实例正在运行并已接入"
 			}
 		}
 		return st
@@ -219,7 +230,7 @@ func (m *Manager) probeIndexTTSHealth(ctx context.Context, port int, key string)
 	if resp.StatusCode != http.StatusOK {
 		return payload, false
 	}
-	// Older IndexTTS2 workers include all voice IDs in /health. A large library can exceed 16 KiB.
+	// Older IndexTTS 2.5 workers include all voice IDs in /health. A large library can exceed 16 KiB.
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload); err != nil {
 		return payload, false
 	}
@@ -305,7 +316,7 @@ func (m *Manager) ensureMuseChannel(port int, key string) {
 }
 
 // LocalWhisperEndpoint returns the loopback Whisper /inference endpoint hosted
-// inside CineLoom's managed IndexTTS2 Python environment, along with its Bearer token,
+// inside CineLoom's managed IndexTTS 2.5 Python environment, along with its Bearer token,
 // only after verifying that the local service is reachable and reports whisper_ready=true.
 func (m *Manager) LocalWhisperEndpoint() (string, string) {
 	if m == nil {
@@ -345,13 +356,33 @@ func (m *Manager) ensureIndexTTSChannel(port int, key string) {
 				if strings.HasPrefix(fmt.Sprint(ch["baseUrl"]), "http://127.0.0.1:") {
 					ch["baseUrl"] = baseURL
 					ch["apiKey"] = key
+					ch["name"] = "本机 IndexTTS 2.5"
+					profiles, _ := ch["modelProfiles"].([]any)
+					for _, raw := range profiles {
+						p, _ := raw.(map[string]any)
+						if p["model"] != "indextts-voice-clone" {
+							continue
+						}
+						p["displayName"] = "IndexTTS 2.5 · 本机声音克隆"
+						cap, _ := p["capabilityConfig"].(map[string]any)
+						if cap == nil {
+							cap = map[string]any{"version": 1}
+							p["capabilityConfig"] = cap
+						}
+						audio, _ := cap["audio"].(map[string]any)
+						if audio == nil {
+							audio = map[string]any{}
+							cap["audio"] = audio
+						}
+						audio["speedMin"], audio["speedMax"], audio["supportsInstructions"] = 0.5, 2.0, true
+					}
 				}
 				return "", nil
 			}
 		}
 		channels = append(channels, map[string]any{
 			"id":      "local-indextts",
-			"name":    "本机 IndexTTS",
+			"name":    "本机 IndexTTS 2.5",
 			"enabled": true,
 			"apiKey":  key,
 			"baseUrl": baseURL,
@@ -361,15 +392,15 @@ func (m *Manager) ensureIndexTTSChannel(port int, key string) {
 					"model":       "indextts-voice-clone",
 					"capability":  "audio",
 					"protocol":    "indextts-local-speech",
-					"displayName": "IndexTTS · 本机声音克隆",
+					"displayName": "IndexTTS 2.5 · 本机声音克隆",
 					"capabilityConfig": map[string]any{
 						"version": 1,
 						"audio": map[string]any{
-							"operations":    []string{"synthesize"},
-							"formats":       []string{"wav"},
-							"defaultFormat": "wav",
-							"speedMin":      0.75,
-							"speedMax":      1.5,
+							"operations":           []string{"synthesize"},
+							"formats":              []string{"wav"},
+							"defaultFormat":        "wav",
+							"supportsInstructions": true, "speedMin": 0.5,
+							"speedMax": 2.0,
 						},
 					},
 				},

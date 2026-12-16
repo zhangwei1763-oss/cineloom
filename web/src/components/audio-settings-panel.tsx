@@ -3,6 +3,7 @@ import { App } from "antd";
 import { FolderPlus, Square, Volume2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { IndexVoiceControls } from "@/components/local-tts/index-voice-controls";
 import { ImageSettingsTheme } from "@/components/image-settings-panel";
 import { LocalVoiceLibraryModal } from "@/components/local-tts/local-voice-library-modal";
 import {
@@ -57,6 +58,7 @@ export function AudioSettingsPanel({
     });
     const localVoices = localVoicesQuery.data?.voices ?? [];
     const cloudVoice = isLocalTTS && model.includes("voxcpm2-");
+    const cloudMusic = model.includes("acestep-v15-");
     const precise = cloudVoice && model.endsWith("precise");
 
     const effectiveVoices = isLocalTTS
@@ -105,6 +107,7 @@ export function AudioSettingsPanel({
             <div data-local-voice-library-open={libraryOpen || undefined} className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
                 {showTitle ? <div className="text-lg font-semibold">音频设置</div> : null}
                 {cloudVoice && <p className="text-xs">VoxCPM2 云端配音：请先在音色库授权。{model.endsWith("precise") ? "精准模式需核对参考原文。" : "快速模式仅发送参考音频和文案。"}</p>}
+                {cloudMusic && <p className="text-xs">ACE-Step 1.5 云端纯音乐：提示词填写曲风与乐器（如古筝、琵琶、竹笛），下方指令可填目标时长（如 90s，默认 90 秒）。</p>}
                 {profile.showVoice || isLocalTTS ? (
                     <SettingGroup
                         title={isLocalTTS ? "本地参考音色" : "音色"}
@@ -221,12 +224,12 @@ export function AudioSettingsPanel({
                         </div>
                     </SettingGroup>
                 ) : null}
-                {profile.showInstructions ? (
-                    <SettingGroup title="声音指令" color={theme.node.muted}>
+                {isLocalTTS && !cloudVoice ? <IndexVoiceControls value={config.audioInstructions || ""} voices={localVoices} change={value=>onConfigChange("audioInstructions",value)}/> : profile.showInstructions ? (
+                    <SettingGroup title={cloudMusic ? "时长与补充指令" : "声音指令"} color={theme.node.muted}>
                         <textarea
                             data-canvas-keyboard-scope
                             value={config.audioInstructions || ""}
-                            placeholder={profile.kind === "seed-audio" ? "可选：补充音色或情绪（如：温柔甜美少女音）。也可直接在节点提示词中写多人对话、@音频1~3、音效与配乐，或连接参考图生音色。" : "例如：自然、温暖、适合旁白。"}
+                            placeholder={cloudMusic ? "可选：填写目标时长（如 85s，10–240 秒，默认 90 秒）或补充风格情绪。" : profile.kind === "seed-audio" ? "可选：补充音色或情绪（如：温柔甜美少女音）。也可直接在节点提示词中写多人对话、@音频1~3、音效与配乐，或连接参考图生音色。" : "例如：自然、温暖、适合旁白。"}
                             className="thin-scrollbar h-20 w-full resize-none rounded-xl border bg-transparent px-3 py-2 text-sm leading-5 outline-none"
                             style={{ borderColor: theme.node.stroke, color: theme.node.text }}
                             onKeyDown={(event) => event.stopPropagation()}

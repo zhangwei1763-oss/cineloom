@@ -390,6 +390,17 @@ func ProtocolRequestBody(ctx context.Context, config Config, spec protocol.Reque
 	}
 	switch contentType {
 	case "", "application/json":
+		// The previously installed local provider did not forward speech controls.
+		if config.InterfaceType == "indextts-local-speech" && config.AudioInstructions != "" {
+			if body, ok := spec.Body.(map[string]any); ok && body["input"] != nil {
+				copyBody := make(map[string]any, len(body)+1)
+				for k, v := range body {
+					copyBody[k] = v
+				}
+				copyBody["instructions"] = config.AudioInstructions
+				spec.Body = copyBody
+			}
+		}
 		data, err := json.Marshal(spec.Body)
 		if err != nil {
 			return nil, "", err

@@ -11,9 +11,11 @@ import tempfile
 import threading
 import wave
 from pathlib import Path
-from typing import Optional
+import gc, time
+from typing import Optional, Literal
 
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+os.environ["MODELSCOPE_OFFLINE"] = "1"
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
@@ -150,6 +152,82 @@ def weights_ready() -> bool:
     return has_gpt and (has_s2mel or has_bpe)
 
 
+def ram_gib():
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            buf = (ctypes.c_uint64 * 8)()
+            buf[0] = ctypes.sizeof(buf)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(buf)):
+                return round(buf[1] / 2**30)
+        elif sys.platform == "darwin":
+            import subprocess
+            return round(int(subprocess.check_output(["/usr/sbin/sysctl", "-n", "hw.memsize"])) / 2**30)
+        else:
+            return round(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30)
+    except Exception:
+        pass
+    return 0
+
+
+def choose_device(torch):
+    if torch.cuda.is_available():
+        p = torch.cuda.get_device_properties(0)
+        bf = p.major >= 8 and torch.cuda.is_bf16_supported()
+        vram = p.total_memory / 2**30
+        tip = " · 显存偏低，建议关闭其他 GPU 程序" if vram < 6 else ""
+        return "cuda:0", bf, f"{p.name} · {vram:.1f} GiB 显存{tip}"
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        return "mps", False, "Apple MPS · 共享内存"
+    return "cpu", False, "CPU · 推理较慢，可手动选择云配音"
+
+
+_hw = "正在检测硬件…"
+_ready = threading.Event()
+_bf = False
+_last_use = 0.0
+
+
+def detect():
+    global _device, _hw, _bf
+    try:
+        import torch
+        _device, _bf, name = choose_device(torch)
+        ram = ram_gib()
+        _hw = name + (" · BF16" if _bf else " · FP32") + (f" · 内存 {ram} GiB" if ram else "")
+    except Exception as exc:
+        _hw = "硬件检测失败：" + type(exc).__name__
+        logging.exception("IndexTTS hardware")
+    finally:
+        _ready.set()
+
+
+def release_idle():
+    global _engine
+    while True:
+        time.sleep(30)
+        if _engine is not None and slot.acquire(False):
+            try:
+                if time.monotonic() - _last_use >= 300:
+                    _engine = None
+                    gc.collect()
+                    import torch
+                    if _device.startswith("cuda"):
+                        torch.cuda.empty_cache()
+                    elif _device == "mps":
+                        torch.mps.empty_cache()
+            except Exception:
+                logging.exception("IndexTTS idle release")
+            finally:
+                slot.release()
+
+
+@app.on_event("startup")
+def monitor():
+    for fn in (detect, release_idle):
+        threading.Thread(target=fn, daemon=True).start()
+
+
 def get_engine():
     global _engine, _loading, _load_error, _device
     if _engine is not None:
@@ -158,16 +236,18 @@ def get_engine():
         if _engine is not None:
             return _engine
         if not weights_ready():
-            raise RuntimeError(f"IndexTTS2 模型权重不完整，请检查目录: {CHECKPOINTS_DIR}")
+            raise RuntimeError(f"IndexTTS 2.5 模型权重不完整，请检查目录: {CHECKPOINTS_DIR}")
         _loading = True
         _load_error = None
         try:
             from indextts.infer_v2_5 import IndexTTS2
 
+            if not _ready.wait(90) or _device == "uninitialized":
+                raise RuntimeError(_hw)
             eng = IndexTTS2(
                 cfg_path=str(CHECKPOINTS_DIR / "config.yaml"),
                 model_dir=str(CHECKPOINTS_DIR),
-                use_bf16=False,
+                device=_device, use_bf16=_bf, use_cuda_kernel=False,
                 use_deepspeed=False,
                 use_accel=False,
                 use_torch_compile=False,
@@ -208,7 +288,7 @@ async def private(request, call_next):
     ):
         return JSONResponse(status_code=401, content={"error": {"message": "Unauthorized"}})
     if request.method == "POST":
-        max_bytes = 50 * 1024 * 1024 if request.url.path == "/inference" else 20000
+        max_bytes = 50 * 1024 * 1024 if request.url.path == "/inference" else 65536
         size = request.headers.get("content-length", "")
         if not size.isascii() or not size.isdigit() or not 0 < int(size) <= max_bytes:
             return JSONResponse(status_code=413, content={"error": {"message": "Request too large"}})
@@ -228,6 +308,7 @@ def health():
         "loaded": _engine is not None,
         "loading": _loading,
         "device": _device,
+        "hardware": _hw,
         "error": _load_error,
     }
 
@@ -241,7 +322,98 @@ class Speech(BaseModel):
     model: str
     input: str = Field(min_length=1, max_length=1500)
     voice: str = Field(max_length=40)
-    speed: float = Field(default=1, ge=0.75, le=1.5)
+    speed: float = Field(default=1, ge=0.5, le=2.0)
+    instructions: str = Field(default="", max_length=5000)
+
+
+class Controls(BaseModel):
+    lang: Literal["auto","ZH","EN","ES","JA","AR"] = "auto"
+    target: float = Field(default=0, ge=0, le=600)
+    match: bool = False
+    mode: Literal["default","vector","text","reference"] = "default"
+    vector: list[float] = Field(default_factory=lambda: [0.0]*8, min_length=8, max_length=8)
+    reference: str = Field(default="", max_length=40)
+    description: str = Field(default="", max_length=300)
+    dictionary: str = Field(default="", max_length=2000)
+    scene: Literal["manual","commerce","history","drama","replica"] = "manual"
+
+
+def controls(raw):
+    raw = raw.strip()
+    try:
+        c = Controls.model_validate_json(raw) if raw.startswith("{") else (
+            Controls(mode="text", description=raw) if raw else Controls())
+    except ValueError:
+        raise HTTPException(422, "IndexTTS 2.5 配音参数有误，请检查语言、时长或情绪")
+    if not all(0 <= x <= 1 for x in c.vector):
+        raise HTTPException(422, "情绪值必须在 0–1 之间")
+    if (c.match or c.scene == "replica") and not c.target:
+        raise HTTPException(422, "需要关联一个有时长的视频片段，或指定目标秒数")
+    if c.mode == "text" and not c.description.strip():
+        raise HTTPException(422, "请填写情绪描述")
+    return c
+
+
+def pronounce(text, dictionary):
+    entries = {}
+    for line in dictionary.splitlines():
+        if not line.strip():
+            continue
+        word, _, sound = line.partition("=")
+        word, sound = word.strip(), sound.strip()
+        if not word or not sound or re.search(r"[<>|]", word+sound):
+            raise HTTPException(422, "词典每行格式：行=HANG2")
+        entries[word] = sound
+    if not entries:
+        return text
+    pattern = "|".join(map(re.escape, sorted(entries, key=len, reverse=True)))
+    result = re.sub(pattern, lambda m: "<"+m[0]+"|"+entries[m[0]]+">", text)
+    if len(result) > 6000:
+        raise HTTPException(422, "发音标注过长，请分段配音")
+    return result
+
+
+def emotion(c, eng):
+    if c.mode == "reference":
+        ref = resolve_voice_path(c.reference)
+        if not ref:
+            raise HTTPException(422, "请从本地音色库选择有效的情绪参考音频")
+        return dict(emo_audio_prompt=str(ref))
+    if c.mode == "vector":
+        return dict(emo_vector=c.vector)
+    if c.mode == "text":
+        if eng.qwen_emo is None:
+            from indextts.infer_v2_5 import QwenEmotion
+            folder = CHECKPOINTS_DIR / eng.cfg.qwen_emo_path
+            if not (folder / "model.safetensors").is_file():
+                raise HTTPException(422, "缺少 QwenEmotion 权重，请补齐整合包或改用八维情绪")
+            eng.qwen_emo = QwenEmotion(str(folder))
+        return dict(use_emo_text=True, emo_text=c.description)
+    if c.scene == "commerce":
+        return dict(emo_vector=[.65,0,0,0,0,0,.15,.2])
+    if c.scene == "history":
+        return dict(emo_vector=[.08,0,0,0,0,0,0,.85])
+    if c.scene == "drama":
+        raise HTTPException(422, "剧情模式需按角色台词指定情绪向量、参考音频或描述")
+    return {}
+
+
+def align_audio(path, target):
+    import soundfile as sf
+    import numpy as np
+    y, sr = sf.read(path, dtype="float32")
+    samples = round(target * sr)
+    if samples < sr * .2 or not len(y):
+        raise HTTPException(422, "目标时长至少为 0.2 秒")
+    rate = len(y) / samples
+    if rate > 2:
+        raise HTTPException(422, "旁白过长，请缩短文案或提高语速")
+    if abs(rate-1) > .001:
+        import librosa
+        y = librosa.effects.time_stretch(y.T, rate=max(.7, rate)).T
+    if len(y) < samples:
+        y = np.pad(y, [(0, samples-len(y))]+[(0,0)]*(y.ndim-1))
+    sf.write(path, y[:samples], sr, subtype="PCM_16")
 
 
 def _detect_speech_language(text: str) -> str:
@@ -249,6 +421,10 @@ def _detect_speech_language(text: str) -> str:
     # when the sentence also contains kanji; Han without kana defaults to Chinese.
     if re.search(r"[\u3041-\u3096\u30a1-\u30fa\uff66-\uff9d]", text):
         return "JA"
+    if re.search(r"[\u0621-\u064a]", text):
+        return "AR"
+    if not re.search(r"[\u3400-\u9fff]", text) and re.search(r"[¿¡ñáíóú]|\b(hola|gracias|buenos|bienvenidos|para|una|este|esta|los|las|del|con|como|mundo|quiero|somos|por)\b", text, re.I):
+        return "ES"
     has_han = bool(re.search(r"[\u3400-\u9fff\U00020000-\U000323af]", text))
     has_latin = bool(re.search(r"[A-Za-z]{2,}", text))
     if has_han:
@@ -256,7 +432,7 @@ def _detect_speech_language(text: str) -> str:
     return "EN" if has_latin else "ZH"
 
 
-def _synthesize_to_file(text: str, spk_path: Path, speed: float) -> tuple[str, str]:
+def _synthesize_to_file(text: str, spk_path: Path, speed: float, c: Controls) -> tuple[str, str]:
     tmp_dir = tempfile.mkdtemp(prefix="cineloom-tts-")
     spk_copy = os.path.join(tmp_dir, "ref.wav")
     out_wav = os.path.join(tmp_dir, "out.wav")
@@ -266,18 +442,22 @@ def _synthesize_to_file(text: str, spk_path: Path, speed: float) -> tuple[str, s
         shutil.rmtree(tmp_dir, ignore_errors=True)
         raise HTTPException(422, "参考音色已被删除，请重新选择本地音色")
     try:
+        annotated = pronounce(text, c.dictionary)
         eng = get_engine()
         kwargs = {
             "spk_audio_prompt": spk_copy,
-            "text": text,
+            "text": annotated,
             "output_path": out_wav,
-            "lang": _detect_speech_language(text),
+            "lang": _detect_speech_language(text) if c.lang == "auto" else c.lang,
+            **emotion(c, eng),
             "emo_alpha": 0.65,
             "verbose": False,
         }
         eng.infer(**kwargs, duration_factor=1.0 / speed)
         if not os.path.isfile(out_wav) or os.path.getsize(out_wav) == 0:
-            raise RuntimeError("IndexTTS2 未生成有效音频文件")
+            raise RuntimeError("IndexTTS 2.5 未生成有效音频文件")
+        if c.target:
+            align_audio(out_wav, c.target)
         return tmp_dir, out_wav
     except HTTPException:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -297,7 +477,9 @@ def speech(d: Speech):
     if not slot.acquire(blocking=False):
         raise HTTPException(429, "本机正在生成音频，请等待当前任务完成")
     try:
-        tmp_dir, out_wav = _synthesize_to_file(d.input, voice_path, d.speed)
+        c = controls(d.instructions)
+        speed = {"commerce":1.12,"history":.9}.get(c.scene,1) if d.speed == 1 else d.speed
+        tmp_dir, out_wav = _synthesize_to_file(d.input, voice_path, speed, c)
         return FileResponse(
             out_wav,
             media_type="audio/wav",
@@ -310,6 +492,8 @@ def speech(d: Speech):
         logging.exception("IndexTTS local synthesis failed")
         raise HTTPException(500, "IndexTTS 合成失败，请查看本机服务日志") from None
     finally:
+        global _last_use
+        _last_use = time.monotonic()
         slot.release()
 
 

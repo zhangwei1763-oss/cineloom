@@ -1,18 +1,18 @@
 {
   "name": "beeftv-plugin-indextts-local",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "keywords": [
     "beeftv-plugin"
   ],
   "description": "使用本机已导入参考音色生成 WAV",
   "beeftv": {
-    "name": "IndexTTS 本机音色克隆",
+    "name": "IndexTTS 2.5 本机音色克隆",
     "contributes": {
       "providers": [
         {
           "id": "indextts-local-speech",
-          "label": "IndexTTS · 本机声音克隆",
+          "label": "IndexTTS 2.5 · 本机声音克隆",
           "capabilities": [
             "audio"
           ],
@@ -41,6 +41,7 @@
               "voice": {
                 "$ref": "request.extra.audioVoice"
               },
+              "instructions": {"$coalesce": [{"$ref": "request.extra.audioInstructions"}, ""]},
               "speed": {
                 "$coalesce": [
                   {

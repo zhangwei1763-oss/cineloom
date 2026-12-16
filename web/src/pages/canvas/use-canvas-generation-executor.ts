@@ -302,7 +302,9 @@ export function useCanvasGenerationExecutor({
                             const baseContext = buildNodeGenerationContext(
                                 nodeId,
                                 inputNodes,
-                                inputConnections,
+                                mode==="audio" && generationConfig.model.endsWith("indextts-voice-clone") && generationConfig.audioInstructions?.trim().startsWith("{") && JSON.parse(generationConfig.audioInstructions).match
+                                    ? inputConnections.filter(e=>e.toNodeId!==nodeId || !inputNodes.some(n=>n.id===e.fromNodeId && n.type==="video"))
+                                    : inputConnections,
                                 editingTextNode ? buildTextRewritePrompt(sourceTextContent, prompt) : generationPrompt,
                                 inputAssets,
                                 promptOnly,
@@ -439,6 +441,17 @@ export function useCanvasGenerationExecutor({
                             return;
                         }
 
+                        if (mode==="audio" && generationConfig.model.endsWith("indextts-voice-clone") && generationConfig.audioInstructions?.trim().startsWith("{")) {
+                            const controls=JSON.parse(generationConfig.audioInstructions);
+                            if (controls.match) {
+                                const linked=new Set(inputConnections.flatMap(c=>c.fromNodeId===nodeId?[c.toNodeId]:c.toNodeId===nodeId?[c.fromNodeId]:[]));
+                                const videos=inputNodes.filter(n=>linked.has(n.id)&&n.type==="video");
+                                const meta=videos[0]?.metadata;
+                                const seconds=Number(meta?.durationMs)/1000 || Number(meta?.seconds);
+                                if (videos.length!==1 || !Number.isFinite(seconds) || seconds<=0) throw new Error("请关联一个有时长的视频片段，或改用手动目标时长");
+                                generationConfig={...generationConfig,audioInstructions:JSON.stringify({...controls,target:seconds})};
+                            }
+                        }
                         const fingerprintPrompt = mode === "image" && isMidjourneyImageModel(generationConfig.model)
                             ? composeMidjourneyPrompt(effectivePrompt, generationConfig)
                             : effectivePrompt;
