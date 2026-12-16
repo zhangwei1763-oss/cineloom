@@ -124,6 +124,11 @@ export function agentIntegrationAction(integration: AgentIntegration): AgentInte
 export function agentIntegrationHint(integration: AgentIntegration) {
     const name = integration.name || agentIntegrationKindLabel(integration.kind);
     if (integration.needsRetry) return "上一次没有清理完连接。再点一次断开即可重试。";
+    if (integration.kind === "codex" && !integration.detected && !integration.connected) {
+        return integration.desktopDetected
+            ? "已找到 Codex 桌面版，但无法自动调用命令行。请更新桌面版或安装 Codex CLI，然后重启 CineLoom。"
+            : "未找到可用的 Codex 命令行。请先打开 Codex 并登录，稍后刷新；仍未识别时可安装 Codex CLI 并重启 CineLoom。";
+    }
     if (integration.connected && !integration.detected) return `已接入，但这次没有检测到 ${name}。重新打开或重新安装 ${name} 后就会生效。`;
     if (!integration.detected) return `没有检测到 ${name} 的命令行。安装后打开一次，再回到这里。`;
     if (integration.connected && !integration.skillInstalled) return "已接入，但使用说明没有写入。请检查对应技能目录里是否已有同名内容。";

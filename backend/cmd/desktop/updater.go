@@ -35,6 +35,7 @@ func (a *DesktopApp) updater() *desktopupdate.Engine {
 			}
 			go func() {
 				time.Sleep(500 * time.Millisecond)
+				a.markExplicitQuit()
 				wailsruntime.Quit(ctx)
 			}()
 			return nil

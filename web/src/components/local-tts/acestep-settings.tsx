@@ -47,11 +47,11 @@ export function AceStepSettings() {
         setStatus(null);
         try {
             await http.post("/local-tts/acestep/check", { token: token.trim() }, { timeout: 22000 });
-            const text = "连接成功：ACE-Step 1.5 接口可用，未提交生成任务";
+            const text = "接口可达，未检测到模型初始化异常。未实测生成或验证剩余额度。";
             setStatus({ ok: true, text });
             message.success(text);
         } catch (e) {
-            const text = `连接失败：${e instanceof Error ? e.message : "检查失败"}`;
+            const text = `服务检查失败：${e instanceof Error ? e.message : "检查失败"}`;
             setStatus({ ok: false, text });
             message.error(text);
         } finally {

@@ -1,3 +1,4 @@
+import { ProjectNavigator } from "./project-navigator";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Check, ChevronDown, ChevronUp, Clapperboard, CloudUpload, Columns2, CopyPlus, Focus, FolderKanban, Gauge, History, Home, LayoutGrid, MoreHorizontal, Pencil, Plus, Redo2, Save, Search, Sparkles, Trash2, Undo2, Upload, Workflow, X } from "lucide-react";
@@ -408,6 +409,7 @@ export function CanvasTopBar({
                             {canvasMenuOpen ? <ChevronUp className="size-3 shrink-0" /> : <ChevronDown className="size-3 shrink-0" />}
                         </button>
                     </Dropdown>
+                    <ProjectNavigator groups={groups} current={currentCanvasId} select={onSwitchCanvas} background={theme.toolbar.panel} border={theme.toolbar.border} color={theme.node.text} />
                     <span className="canvas-topbar-sync-status">{syncStatus}</span>
                 </div>
                 </div>

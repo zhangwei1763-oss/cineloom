@@ -25,6 +25,8 @@ type CanvasProjectStatusDialogsProps = {
     onCancelTask?: (task: GenerationTask) => void;
     onRetrieveTask?: (task: GenerationTask) => void;
     retrievingTaskId?: string | null;
+    videos?: CanvasNodeData[];
+    onSelectVideo?: (nodeId: string) => void;
     previewNode: CanvasNodeData | null;
     onClosePreview: () => void;
     onSelectPrimaryImage?: (nodeId: string, item: CanvasImageHistoryItem) => Promise<boolean> | boolean | void;
@@ -37,7 +39,7 @@ type CanvasProjectStatusDialogsProps = {
     onConfirmClear: () => void;
 };
 
-export function CanvasProjectStatusDialogs({ projectId, readOnly, theme, task, taskLogs, taskLoading, taskError, previewNode, clearConfirmOpen, onCloseTask, onCancelTask, onRetrieveTask, retrievingTaskId, onClosePreview, onSelectPrimaryImage, onRemoveHistoryItem, onSyncDiscoveredHistory, onApplyImageParameters, onOpenNodeInfo, onCancelClear, onConfirmClear }: CanvasProjectStatusDialogsProps) {
+export function CanvasProjectStatusDialogs({ projectId, readOnly, theme, task, taskLogs, taskLoading, taskError, videos, onSelectVideo, previewNode, clearConfirmOpen, onCloseTask, onCancelTask, onRetrieveTask, retrievingTaskId, onClosePreview, onSelectPrimaryImage, onRemoveHistoryItem, onSyncDiscoveredHistory, onApplyImageParameters, onOpenNodeInfo, onCancelClear, onConfirmClear }: CanvasProjectStatusDialogsProps) {
     const config = useEffectiveConfig();
     const previewSource = useResolvedPreviewSource(previewNode);
     const stopAction = task ? taskStopActionKind(task) : null;
@@ -95,7 +97,7 @@ export function CanvasProjectStatusDialogs({ projectId, readOnly, theme, task, t
 
 
             {previewNode?.type === CanvasNodeType.Video ? (
-                <CanvasVideoViewer key={previewNode.id} node={previewNode} onClose={onClosePreview} onOpenNodeInfo={onOpenNodeInfo} />
+                <CanvasVideoViewer videos={videos} onSelectNode={onSelectVideo} node={previewNode} onClose={onClosePreview} onOpenNodeInfo={onOpenNodeInfo} />
             ) : null}
 
             {previewNode?.type === CanvasNodeType.Image && (previewSource || previewNode.metadata?.imageHistory?.length) ? (

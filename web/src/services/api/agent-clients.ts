@@ -25,6 +25,7 @@ export type AgentIntegration = {
     kind: AgentIntegrationKind;
     name: string;
     detected: boolean;
+    desktopDetected?: boolean;
     connected: boolean;
     skillInstalled: boolean;
     /** 上一次接入或断开没有清理完旧凭据，需要再操作一次。 */

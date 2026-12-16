@@ -38,7 +38,21 @@ func isImageRecoveryError(err error) bool {
 
 func definiteImageThrottle(err error) bool {
 	var upstream HTTPError
-	return !isImageRecoveryError(err) && errors.As(err, &upstream) && upstream.StatusCode == 429 && ClassifyHTTP(upstream.StatusCode, "", upstream.Body).Category == CategoryThrottled
+	if isImageRecoveryError(err) || !errors.As(err, &upstream) || upstream.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	failure := ClassifyHTTP(upstream.StatusCode, "", upstream.Body)
+	if failure.TaskID != "" || failure.Uncertain {
+		return false
+	}
+	var body map[string]any
+	if json.Unmarshal([]byte(upstream.Body), &body) == nil && imageRejectionHasJob(body, 0) {
+		return false
+	}
+	if failure.Category == CategoryThrottled {
+		return true
+	}
+	return failure.Category == CategoryConcurrency && (failure.ProviderCode == "user_concurrency_limit_reached" || failure.ProviderCode == "external_api_concurrency_limit_reached")
 }
 
 func definiteMidjourneyCountRejection(err error) bool {
@@ -130,7 +144,7 @@ func imageRejectionHasJob(body map[string]any, depth int) bool {
 	if depth > 8 {
 		return true
 	}
-	for _, key := range []string{"id", "task_id", "taskId"} {
+	for _, key := range []string{"id", "task_id", "taskId", "job_id", "jobId", "task_ref", "taskRef"} {
 		if value := body[key]; value != nil && value != "" {
 			return true
 		}

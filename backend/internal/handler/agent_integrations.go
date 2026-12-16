@@ -137,12 +137,13 @@ func integrationView(manager *agentconnect.Manager, clients agentClientRegistry,
 		needsRetry = true
 	}
 	return gin.H{
-		"kind":           string(kind),
-		"name":           integrationName(kind),
-		"detected":       integrationDetected(manager, kind, cliPath, dataDir),
-		"connected":      connected,
-		"skillInstalled": manager.SkillInstalled(kind),
-		"needsRetry":     needsRetry,
+		"kind":            string(kind),
+		"name":            integrationName(kind),
+		"desktopDetected": kind == agentops.ClientKindCodex && manager.CodexDesktopDetected(),
+		"detected":        integrationDetected(manager, kind, cliPath, dataDir),
+		"connected":       connected,
+		"skillInstalled":  manager.SkillInstalled(kind),
+		"needsRetry":      needsRetry,
 	}
 }
 

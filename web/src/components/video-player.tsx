@@ -27,6 +27,7 @@ type VideoPlayerProps = {
     onCanPlay?: MediaPlayerProps["onCanPlay"];
     onPlay?: MediaPlayerProps["onPlay"];
     onError?: () => void;
+    onTimeUpdate?: (currentTimeSec: number) => void;
     onVideoMetadata?: (video: HTMLVideoElement) => void;
     onFirstFramePresented?: () => void;
 };
@@ -91,6 +92,7 @@ export function VideoPlayer({
     onCanPlay,
     onPlay,
     onError,
+    onTimeUpdate,
     onVideoMetadata,
     onFirstFramePresented,
 }: VideoPlayerProps) {
@@ -242,7 +244,8 @@ export function VideoPlayer({
                 const media = isVideoProvider(provider) ? (provider.media as HTMLVideoElement) : undefined;
                 probeVideoAudio(media, { elementOnly: true });
             }}
-            onTimeUpdate={(_detail, event) => {
+            onTimeUpdate={(detail, event) => {
+                if (Number.isFinite(detail.currentTime)) onTimeUpdate?.(detail.currentTime);
                 if (detectedHasAudio !== undefined) return;
                 const provider = event.target.provider;
                 const media = isVideoProvider(provider) ? (provider.media as HTMLVideoElement) : undefined;
