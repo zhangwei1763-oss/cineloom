@@ -19,10 +19,10 @@ func TestPublicInstallErrorAndWindowsErrnoClassification(t *testing.T) {
 	const wantDiskFull = "磁盘空间不足，请释放空间后重试安装。"
 	for _, err := range []error{
 		&os.PathError{Op: "write", Path: "/tmp/file", Err: syscall.ENOSPC},
-		errors.New("write C:\\BeefTV\\helper.exe: There is not enough space on the disk."),
+		errors.New("write C:\\CineLoom\\helper.exe: There is not enough space on the disk."),
 		errors.New("not enough space"),
 		errors.New("no space left on device"),
-		errors.New("write C:\\BeefTV\\helper.exe: 磁盘空间不足。"),
+		errors.New("write C:\\CineLoom\\helper.exe: 磁盘空间不足。"),
 		&prepError{step: prepStepCopyHelper, reason: kernel.ClassifyWindowsUpdateErrno(kernel.Win32ErrorDiskFull), errno: kernel.Win32ErrorDiskFull, hasErrno: true, err: errors.New("win32")},
 	} {
 		if got := publicInstallError(err); got != wantDiskFull {
@@ -40,15 +40,15 @@ func TestPublicInstallErrorAndWindowsErrnoClassification(t *testing.T) {
 		{prepStepCopyHelper, kernel.UpdateReasonPermissionDenied, "无法写入应用安装目录，请检查目录权限后重试安装。"},
 		{prepStepVerify, kernel.UpdateReasonPermissionDenied, "无法读取已下载的更新文件，请检查权限或重新下载更新。"},
 		{prepStepValidateLayout, kernel.UpdateReasonPermissionDenied, "无法读取已下载的更新文件，请检查权限或重新下载更新。"},
-		{prepStepStartHelper, kernel.UpdateReasonPermissionDenied, "更新程序被系统或安全软件拦截，请允许 BeefTV 运行后重试，或下载安装包手动更新。"},
+		{prepStepStartHelper, kernel.UpdateReasonPermissionDenied, "更新程序被系统或安全软件拦截，请允许 CineLoom 运行后重试，或下载安装包手动更新。"},
 		{prepStepWaitPrepared, kernel.UpdateReasonPermissionDenied, "更新程序无权协同当前应用进程，请关闭应用后下载安装包手动更新，或以相同权限重试。"},
 		{prepStepVerify, kernel.UpdateReasonFileNotFound, "更新文件缺失，可能被安全软件删除，请重新下载更新。"},
 		{prepStepValidateLayout, kernel.UpdateReasonFileNotFound, "更新文件缺失，可能被安全软件删除，请重新下载更新。"},
-		{prepStepCopyHelper, kernel.UpdateReasonFileNotFound, "更新程序缺失，可能被安全软件隔离，请将 BeefTV 加入白名单后重新下载安装。"},
-		{prepStepStartHelper, kernel.UpdateReasonFileNotFound, "更新程序缺失，可能被安全软件隔离，请将 BeefTV 加入白名单后重新下载安装。"},
+		{prepStepCopyHelper, kernel.UpdateReasonFileNotFound, "更新程序缺失，可能被安全软件隔离，请将 CineLoom 加入白名单后重新下载安装。"},
+		{prepStepStartHelper, kernel.UpdateReasonFileNotFound, "更新程序缺失，可能被安全软件隔离，请将 CineLoom 加入白名单后重新下载安装。"},
 		{prepStepWaitPrepared, kernel.UpdateReasonFileNotFound, "更新所需文件缺失，请重新下载更新。"},
 		{prepStepStage, kernel.UpdateReasonFileNotFound, "更新所需文件缺失，请重新下载更新。"},
-		{prepStepStartHelper, kernel.UpdateReasonVirusBlocked, "更新程序被安全软件拦截，请将 BeefTV 加入白名单后重新下载安装。"},
+		{prepStepStartHelper, kernel.UpdateReasonVirusBlocked, "更新程序被安全软件拦截，请将 CineLoom 加入白名单后重新下载安装。"},
 		{prepStepStartHelper, kernel.UpdateReasonElevationRequired, "当前目录需要管理员权限才能更新，请以管理员身份运行后重试。"},
 		{prepStepStartHelper, kernel.UpdateReasonPolicyBlocked, "系统策略阻止运行更新程序，请联系管理员或改用安装包手动更新。"},
 		{prepStepStartHelper, kernel.UpdateReasonSharingViolation, "更新文件正被安全软件或其他程序占用，请稍后重试或关闭占用程序后再更新。"},

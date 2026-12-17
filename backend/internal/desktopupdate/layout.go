@@ -33,7 +33,7 @@ func validateLinuxLayout(root string) error {
 	if err := requireRegularFile(filepath.Join(bundle, "BeefTV"), true); err != nil {
 		return err
 	}
-	if err := requireRegularFile(filepath.Join(bundle, cliDirName, darwinCLIName), true); err != nil {
+	if err := requireRegularFile(filepath.Join(bundle, cliDirName, "beeftv"), true); err != nil {
 		return err
 	}
 	if err := validateAgentHost(filepath.Join(bundle, "agent-host"), "runtime/bin/node", true); err != nil {
@@ -74,14 +74,14 @@ func validateDarwinLayout(root string) error {
 	info, err := os.Lstat(bundle)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("无法读取 BeefTV.app: %w", err)
+			return fmt.Errorf("无法读取 CineLoom.app: %w", err)
 		}
-		return fmt.Errorf("更新包缺少 BeefTV.app")
+		return fmt.Errorf("更新包缺少 CineLoom.app")
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("更新包缺少 BeefTV.app")
+		return fmt.Errorf("更新包缺少 CineLoom.app")
 	}
-	exe := filepath.Join(bundle, "Contents", "MacOS", "BeefTV")
+	exe := filepath.Join(bundle, "Contents", "MacOS", "CineLoom")
 	if err := requireRegularFile(exe, true); err != nil {
 		return err
 	}
@@ -133,7 +133,7 @@ func validateWindowsLayout(root string) error {
 	}
 	if err := requireRegularFile(exe, false); err != nil {
 		if errors.Is(err, errLayoutFileMissing) {
-			return fmt.Errorf("更新包缺少 BeefTV.exe")
+			return fmt.Errorf("更新包缺少 CineLoom.exe")
 		}
 		return err
 	}

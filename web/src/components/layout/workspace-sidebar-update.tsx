@@ -31,7 +31,7 @@ function statusLine(state: DesktopUpdateState, persistBusy: boolean, latest: str
         case "downloading":
             return { title: state.totalBytes > 0 && state.downloadedBytes >= state.totalBytes ? "正在校验更新包" : latest ? `正在下载 ${latest}` : "正在下载更新", detail: desktopUpdateDetailLabel(state), percent: state.downloadedBytes > 0 ? percent : null, tone: "active" };
         case "ready":
-            return { title: "更新包已下载", detail: "安装前会保存当前工作", percent: null, tone: "active" };
+            return { title: "更新包已下载", detail: "点击安装并重启，安装前会保存当前工作", percent: null, tone: "active" };
         case "installing": {
             const title = state.installPrepared || state.phase === "restarting" ? "正在重启应用" : state.phase === "verifying" ? "正在校验更新包" : state.phase === "extracting" ? "正在解压更新" : "正在准备安装";
             return { title, detail: desktopUpdateDetailLabel(state), percent: state.phase === "extracting" && state.totalFiles ? Math.min(100, Math.floor((state.completedFiles ?? 0) / state.totalFiles * 100)) : null, tone: "active" };
@@ -61,7 +61,7 @@ export function WorkspaceSidebarUpdate({ collapsed, leading }: { collapsed: bool
     const percent = desktopUpdateProgressPercent(state);
     const resumable = hasResumableDesktopUpdate(state);
     const enabled = runtime === "desktop" && state.status !== "disabled";
-    const actionLabel = !enabled ? (state.error || "当前环境不支持自动更新") : persistBusy ? "正在保存" : state.status === "available" ? "下载并安装更新" : showControls ? desktopUpdateActionLabel(state.status) : state.status === "checking" ? "正在检查更新" : state.status === "error" ? "重试检查更新" : "检查更新";
+    const actionLabel = !enabled ? (state.error || "当前环境不支持自动更新") : persistBusy ? "正在保存" : state.status === "available" ? "下载更新" : showControls ? desktopUpdateActionLabel(state.status) : state.status === "checking" ? "正在检查更新" : state.status === "error" ? "重试检查更新" : "检查更新";
     const errorText = state.status === "error" ? userFacingDesktopUpdateError(state.error) : "";
     const updateLabel = updater.canForceInstall ? "保存未完成，点击查看处理方式" : state.status === "error" ? `${errorText.replace(/[。！，]$/, "")}，${resumable ? "点击继续下载" : "点击重试"}` : latest ? `${actionLabel} ${latest}` : actionLabel;
     const line = showControls ? statusLine(state, persistBusy, latest, percent) : null;
@@ -78,8 +78,9 @@ export function WorkspaceSidebarUpdate({ collapsed, leading }: { collapsed: bool
             setSaveWarningOpen(true);
             return;
         }
-        if (state.status === "error") return showControls ? updater.downloadAndInstall() : updater.retry();
-        return showControls ? updater.downloadAndInstall() : updater.check();
+        if (state.status === "error") return updater.retry();
+        if (state.status === "available") return updater.download();
+        return state.status === "ready" ? updater.install() : updater.check();
     };
     const statusContent = line ? <div className={cn("app-workspace-update-status", line.tone === "paused" && "is-paused")} role="status" aria-live="polite">
         <span className="app-workspace-update-status-title">{line.title}</span>

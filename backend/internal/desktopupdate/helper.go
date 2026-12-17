@@ -191,7 +191,7 @@ func RunHelperRequest(req HelperRequest) error {
 	if err := validateHelperRequest(req); err != nil {
 		return fail(prepStepWriteRequest, err)
 	}
-	unlock, err := lockInstall(filepath.Join(filepath.Dir(req.TargetPath), ".BeefTV.update.lock"))
+	unlock, err := lockInstall(filepath.Join(filepath.Dir(req.TargetPath), ".CineLoom.update.lock"))
 	if err != nil {
 		return fail(prepStepStage, err)
 	}

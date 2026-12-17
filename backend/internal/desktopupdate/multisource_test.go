@@ -53,7 +53,7 @@ func newMultiSourceFixture(t *testing.T, cfg multiSourceConfig) *multiSourceFixt
 	files, execFiles := DarwinZipFiles("NEW-V2")
 	padding := make([]byte, 256*1024)
 	rand.New(rand.NewSource(42)).Read(padding)
-	files["BeefTV.app/Contents/Resources/padding.bin"] = padding
+	files["CineLoom.app/Contents/Resources/padding.bin"] = padding
 	zipPath := filepath.Join(t.TempDir(), "app.zip")
 	if err := WriteZip(zipPath, files, execFiles); err != nil {
 		t.Fatal(err)

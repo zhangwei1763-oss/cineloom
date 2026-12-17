@@ -53,11 +53,9 @@ export GOTOOLCHAIN="${GOTOOLCHAIN:-local}"
 
 LDFLAGS="-X infinite-canvas/backend/internal/buildinfo.Version=$VERSION_VALUE -X infinite-canvas/backend/internal/buildinfo.Commit=$COMMIT_VALUE -X infinite-canvas/backend/internal/buildinfo.BuildTime=$BUILD_TIME_VALUE"
 if [[ -n "${BEEFTV_UPDATER_PUBLIC_KEY:-}" ]]; then
-  UPDATER_LDFLAGS="$(
-    cd "$ROOT_DIR/backend"
-    go run ./cmd/update-release print-ldflags
-  )"
-  LDFLAGS="$LDFLAGS $UPDATER_LDFLAGS"
+  [[ "$BEEFTV_DIST_PLATFORM" =~ ^darwin-(amd64|arm64)$ ]] || { echo "Unsupported signed update target" >&2; exit 1; }
+  [[ "$BEEFTV_UPDATER_PUBLIC_KEY" =~ ^[a-zA-Z0-9+/]{43}=$ ]] || { echo "Invalid updater public key" >&2; exit 1; }
+  LDFLAGS="$LDFLAGS -X infinite-canvas/backend/internal/desktopupdate.FeedURL=https://github.com/zhangwei1763-oss/cineloom/releases/download/updates-$BEEFTV_DIST_PLATFORM/desktop-update.json -X infinite-canvas/backend/internal/desktopupdate.PublicKey=$BEEFTV_UPDATER_PUBLIC_KEY"
 fi
 if [[ -n "${BEEFTV_EXTRA_LDFLAGS:-}" ]]; then
   LDFLAGS="$LDFLAGS $BEEFTV_EXTRA_LDFLAGS"
@@ -170,7 +168,7 @@ fi
 
 # Official protocol packages are runtime dependencies. Finder launches use the
 # bundle Resources directory and must never depend on the caller's cwd.
-APP_BUNDLE="$DESKTOP_DIR/build/bin/BeefTV.app"
+APP_BUNDLE="$DESKTOP_DIR/build/bin/CineLoom.app"
 PLUGIN_RESOURCE_DIR="$APP_BUNDLE/Contents/Resources/plugin-packages"
 mkdir -p "$PLUGIN_RESOURCE_DIR"
 sh "$ROOT_DIR/plugin-packages/build-packages.sh" "$PLUGIN_RESOURCE_DIR"
@@ -210,7 +208,7 @@ if [[ ! -x "$CLI_BINARY" ]]; then
 fi
 EXPECTED_MAC_ARCH="${AGENT_TARGET##*/}"
 [[ "$EXPECTED_MAC_ARCH" != amd64 ]] || EXPECTED_MAC_ARCH=x86_64
-for bin_path in "$APP_BUNDLE/Contents/MacOS/BeefTV" "$CLI_BINARY"; do
+for bin_path in "$APP_BUNDLE/Contents/MacOS/CineLoom" "$CLI_BINARY"; do
   file "$bin_path" | grep -q "$EXPECTED_MAC_ARCH" || {
     echo "Wrong Mach-O architecture for $bin_path (expected $EXPECTED_MAC_ARCH): $(file "$bin_path")" >&2
     exit 1

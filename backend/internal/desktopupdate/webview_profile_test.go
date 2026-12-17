@@ -12,7 +12,7 @@ func TestResolvePlatformWebViewProfileDirMatchesDesktopResolver(t *testing.T) {
 	appData := filepath.Join(t.TempDir(), "Roaming")
 	t.Setenv("AppData", appData)
 	t.Setenv("APPDATA", appData)
-	exe := filepath.Join(t.TempDir(), "BeefTV.exe")
+	exe := filepath.Join(t.TempDir(), "CineLoom.exe")
 	customWS := filepath.Join(t.TempDir(), "custom-workspace")
 
 	got := resolvePlatformWebViewProfileDir(exe, customWS)

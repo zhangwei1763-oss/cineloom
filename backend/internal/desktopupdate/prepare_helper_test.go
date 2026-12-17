@@ -416,7 +416,7 @@ func TestInstallUpdateEarlyHelperExitLogsReasonBeforeCleanup(t *testing.T) {
 	sum := sha256.Sum256(data)
 
 	// Hold the install lock so the real spawned helper exits immediately before creating prepared.
-	unlock, err := lockInstall(filepath.Join(root, ".BeefTV.update.lock"))
+	unlock, err := lockInstall(filepath.Join(root, ".CineLoom.update.lock"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,7 +504,7 @@ func TestInstallUpdateRealSubprocessSuccessReplacesAndMonitorsHelper(t *testing.
 		files, execFiles = DarwinZipFiles("NEW")
 		platform = "darwin-arm64"
 		targetPath = filepath.Join(root, appBundleName)
-		installed = filepath.Join(targetPath, "Contents", "MacOS", "BeefTV")
+		installed = filepath.Join(targetPath, "Contents", "MacOS", "CineLoom")
 	}
 	archive := filepath.Join(t.TempDir(), "update.zip")
 	if err := WriteZip(archive, files, execFiles); err != nil {

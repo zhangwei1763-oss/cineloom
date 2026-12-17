@@ -1,13 +1,22 @@
 import { useEffect, useState } from "react";
 
-import { DESKTOP_UPDATE_CHECK_INTERVAL_MS, getSharedDesktopUpdateController, type DesktopUpdateController, type DesktopUpdateSnapshot } from "@/services/desktop-update";
+import { App } from "antd";
+import { readUpdatePreferences, DESKTOP_UPDATE_CHECK_INTERVAL_MS, getSharedDesktopUpdateController, type DesktopUpdateController, type DesktopUpdateSnapshot } from "@/services/desktop-update";
 
+let notified: string | undefined;
 export function useDesktopUpdateBootstrap(controller: DesktopUpdateController = getSharedDesktopUpdateController()) {
+    const { message } = App.useApp();
     useEffect(() => {
+        const unsubscribe = controller.subscribe(({ state }) => {
+            if (state.status === "ready" && readUpdatePreferences().notify && notified !== state.latestVersion) {
+                notified = state.latestVersion;
+                message.info("新版 CineLoom 已下载，请在任务完成后点击侧栏安装更新。");
+            }
+        });
         void controller.start();
-        const id = window.setInterval(() => void controller.check(), DESKTOP_UPDATE_CHECK_INTERVAL_MS);
-        return () => window.clearInterval(id);
-    }, [controller]);
+        const id = window.setInterval(() => void controller.check(true), DESKTOP_UPDATE_CHECK_INTERVAL_MS);
+        return () => { unsubscribe(); window.clearInterval(id); };
+    }, [controller, message]);
 }
 
 export function useDesktopUpdate(controller: DesktopUpdateController = getSharedDesktopUpdateController()) {

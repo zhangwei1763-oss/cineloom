@@ -36,6 +36,13 @@ func httpsRedirects(req *http.Request, via []*http.Request) error {
 	if req.URL == nil || req.URL.Scheme != "https" || req.URL.Host == "" || req.URL.User != nil {
 		return errInsecureUpdateURL
 	}
+	if len(via) > 0 && strings.EqualFold(via[0].URL.Hostname(), "github.com") {
+		switch strings.ToLower(req.URL.Hostname()) {
+		case "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com":
+		default:
+			return errInsecureUpdateURL
+		}
+	}
 	if len(via) > 0 && isKnownDownloadHost(via[0].URL.Hostname()) && !isKnownRedirectHost(req.URL.Hostname()) {
 		return errInsecureUpdateURL
 	}
@@ -73,7 +80,8 @@ func (e *Engine) getBytes(ctx context.Context, rawURL string, maxBytes int64, ti
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "BeefTV-Desktop-Updater/"+e.currentVersion)
+	req.Header.Set("Cache-Control", "no-cache")
+	req.Header.Set("User-Agent", "CineLoom-Desktop-Updater/"+e.currentVersion)
 	resp, err := e.client.Do(req)
 	if err != nil {
 		return nil, classifyTransportError(err, false)
@@ -206,7 +214,7 @@ func (e *Engine) fetchRangeFromURL(ctx context.Context, artifact PlatformArtifac
 	if err != nil {
 		return offset, err
 	}
-	req.Header.Set("User-Agent", "BeefTV-Desktop-Updater/"+e.currentVersion)
+	req.Header.Set("User-Agent", "CineLoom-Desktop-Updater/"+e.currentVersion)
 	if offset > 0 {
 		req.Header.Set("Range", "bytes="+strconv.FormatInt(offset, 10)+"-")
 	}

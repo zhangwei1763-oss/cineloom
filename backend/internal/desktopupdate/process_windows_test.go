@@ -16,7 +16,7 @@ func TestWindowsRetryableHelperStartErrors(t *testing.T) {
 		windows.ERROR_SHARING_VIOLATION,
 		windows.ERROR_LOCK_VIOLATION,
 		windows.ERROR_ACCESS_DENIED,
-		&os.PathError{Op: "fork/exec", Path: `C:\App\BeefTV-update-helper.exe`, Err: windows.ERROR_SHARING_VIOLATION},
+		&os.PathError{Op: "fork/exec", Path: `C:\App\CineLoom-update-helper.exe`, Err: windows.ERROR_SHARING_VIOLATION},
 		fmt.Errorf("wrapped: %w", windows.ERROR_LOCK_VIOLATION),
 	} {
 		if !isRetryableHelperStartError(retryable) {

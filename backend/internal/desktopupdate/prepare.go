@@ -274,9 +274,9 @@ func physicalPath(path string) (string, error) {
 
 func helperFileName() string {
 	if runtime.GOOS == "windows" {
-		return "BeefTV-update-helper.exe"
+		return "CineLoom-update-helper.exe"
 	}
-	return "BeefTV-update-helper"
+	return "CineLoom-update-helper"
 }
 
 func sameInstalledExecutable(runningExe, targetPath string) bool {

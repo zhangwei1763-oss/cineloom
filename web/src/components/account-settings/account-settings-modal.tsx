@@ -1,4 +1,4 @@
-import { BackgroundSetting } from "@/components/account-settings/native-maintenance";
+import { BackgroundSetting, UpdateSetting } from "@/components/account-settings/native-maintenance";
 import { App, Button, Segmented, Switch } from "antd";
 import { Bug, Cpu, Database, Plug, Settings2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -109,6 +109,7 @@ export function AccountSettingsModal({ open, onClose }: { open: boolean; onClose
                         )}
                     </div>
                     <BackgroundSetting />
+                    <UpdateSetting />
                     <TaskConcurrencyRow />
                     <AccountWebSearchRow enabled={open && active === "general"} />
                     <div className="account-setting-row"><div><h3>提示词与反推指令</h3><p>自定义图片反推、视频反推默认指令及平台提示词模板</p></div><Button onClick={() => goTo("/settings?section=prompts")}>打开</Button></div>
