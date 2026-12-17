@@ -17,6 +17,7 @@ type Envelope struct {
 }
 
 type Payload struct {
+	Channel   string                      `json:"channel,omitempty"`
 	Schema    int                         `json:"schema"`
 	Version   string                      `json:"version"`
 	Commit    string                      `json:"commit"`
@@ -136,7 +137,7 @@ func validatePayload(payload Payload) error {
 	if payload.Schema != payloadSchema && payload.Schema != payloadSchemaV2 {
 		return ErrInvalidSignature
 	}
-	if _, err := parseStableVersion(payload.Version); err != nil {
+	if _, beta, err := releaseVersion(payload.Version); err != nil || (beta > 0 && payload.Channel != "beta") || (beta == 0 && payload.Channel != "") {
 		return fmt.Errorf("更新版本号无效")
 	}
 	if !gitSHA.MatchString(strings.TrimSpace(payload.Commit)) {

@@ -1,0 +1,126 @@
+name: CineLoom desktop release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: cineloom-desktop-release
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    if: github.repository == 'zhangwei1763-oss/cineloom'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-amd64
+            source: ../dist/portable
+          - os: macos-15
+            platform: darwin-arm64
+            source: cmd/desktop/build/bin/CineLoom.app
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    env:
+      BEEFTV_UPDATER_PUBLIC_KEY: ${{ vars.CINELOOM_UPDATER_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate tag, ancestry and verification key
+        run: |
+          set -eu
+          test "$GITHUB_REF_NAME" = "$(tr -d '[:space:]' < VERSION)"
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          test -s UPDATE_NOTES.md
+          test -n "$BEEFTV_UPDATER_PUBLIC_KEY"
+          test "$BEEFTV_UPDATER_PUBLIC_KEY" = "$(tr -d '[:space:]' < desktop-update.pub)"
+          mkdir -p release
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - name: Setup MSYS2 MinGW-w64 (UCRT64 GCC for go-sqlite3 CGO)
+        if: runner.os == 'Windows'
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc
+          path-type: inherit
+
+      - name: Add UCRT64 bin to PATH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ucrt = Join-Path "${{ steps.msys2.outputs.msys2-location }}" "ucrt64\bin"
+          if (Test-Path $ucrt) {
+            $ucrt | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          if (Test-Path "C:\msys64\ucrt64\bin") {
+            "C:\msys64\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - name: Build portable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\scripts\build-cineloom-windows-portable.ps1 -OutputDir "$PWD\dist\portable" -ZipOutput "$PWD\release\CineLoom-Windows-x64-Portable.zip"
+      - name: Build macOS
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          test "$(uname -m)" = arm64
+          export BEEFTV_NODE_RUNTIME="$(dirname "$(dirname "$(command -v node)")")"
+          export BEEFTV_SKIP_LOCAL_VERIFY=1 BEEFTV_WAILS_PLATFORM=darwin/arm64
+          bash scripts/build-beeftv-release.sh
+          app=backend/cmd/desktop/build/bin/CineLoom.app
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent "$app" release/CineLoom-macOS-arm64.zip
+          cp dist/*ffmpeg*tar.gz release/
+      - name: Test migration, rollback, channel and UI
+        run: |
+          set -eu
+          (cd backend && go test ./internal/desktopupdate ./cmd/update-release ./cmd/desktop ./internal/database -run 'TestWorkspaceUpgrade|TestChannelSeparation|TestCineLoom|TestCheckDownloadInstallHappyPath|TestProductionAuthorizationMigration|TestV20MarketReleaseMigration')
+          (cd web && bun test test/desktop-update*.test.ts test/timeline-export-runtime.test.ts)
+      - name: Sign and verify native archive
+        working-directory: backend
+        env:
+          BEEFTV_UPDATER_PRIVATE_KEY: ${{ secrets.CINELOOM_UPDATER_PRIVATE_KEY }}
+        run: go run ./cmd/update-release cineloom "${{ matrix.platform }}" "${{ matrix.source }}" ../release "$GITHUB_REF_NAME" "$(git rev-parse HEAD)" ../UPDATE_NOTES.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - run: python3 scripts/test_publish_desktop.py -v
+      - run: python3 scripts/publish-desktop.py --publish
+        env:
+          GH_TOKEN: ${{ github.token }}

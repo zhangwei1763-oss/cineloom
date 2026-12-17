@@ -68,7 +68,11 @@ func (a *DesktopApp) InstallUpdate() error {
 		return errors.New("应用尚未就绪，无法安装更新")
 	}
 	rt := a.runtime()
-	if rt == nil || rt.CheckCacheIdle() != nil {
+	if rt != nil {
+		if err := rt.CheckUpdateIdle(); err != nil {
+			return err
+		}
+	} else {
 		return errors.New("工作区尚未就绪或有未结束的任务，请完成或取消任务后再更新")
 	}
 	return a.updater().InstallUpdate(context.Background())

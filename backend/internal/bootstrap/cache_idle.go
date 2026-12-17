@@ -1,8 +1,10 @@
 package bootstrap
 
 import (
+	"context"
 	"errors"
 	"infinite-canvas/backend/internal/model"
+	"time"
 )
 
 func (r *Runtime) CheckCacheIdle() error {
@@ -25,6 +27,21 @@ func (r *Runtime) CheckCacheIdle() error {
 		Count(&count).Error
 	if err != nil || count > 0 {
 		return errors.New("存在未结束的任务或无法确认任务状态，暂不清理")
+	}
+	return nil
+}
+
+func (r *Runtime) CheckUpdateIdle() error {
+	if err := r.CheckCacheIdle(); err != nil {
+		return errors.New("工作区忙、存在未结束任务或无法确认任务状态，暂不安装更新")
+	}
+	if h := r.assistantHost; h != nil && h.State().Running {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		health := h.Probe(ctx)
+		if !health.OK || health.Busy {
+			return errors.New("助手正在运行任务或状态未知，请稍后再更新")
+		}
 	}
 	return nil
 }

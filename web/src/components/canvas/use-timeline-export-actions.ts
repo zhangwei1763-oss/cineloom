@@ -1,3 +1,4 @@
+import { registerDesktopUpdatePreparation, DesktopUpdateSaveInProgressError } from "@/services/desktop-update-preparation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { exportTimelineFcpxmlPackage } from "@/lib/timeline/timeline-fcpxml";
@@ -46,6 +47,12 @@ export function useTimelineExportActions({
     const [unsavedRender, setUnsavedRender] = useState<{ draft: TimelineProject; nodes: CanvasNodeData[]; projectId?: string; result: TimelineRenderOutcome } | null>(null);
     const finalizingExportRef = useRef(false);
     const exportControllerRef = useRef<AbortController | null>(null);
+    useEffect(() => {
+        const busy = () => Boolean(exportControllerRef.current || finalizingExportRef.current);
+        return registerDesktopUpdatePreparation(() => {
+            if (busy()) throw new DesktopUpdateSaveInProgressError();
+        }, busy);
+    }, []);
     const reusableRender = unsavedRender?.draft === draft && unsavedRender.nodes === nodes && unsavedRender.projectId === projectId ? unsavedRender.result : null;
 
     useEffect(() => {

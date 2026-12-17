@@ -28,6 +28,7 @@ var (
 )
 
 type HelperRequest struct {
+	ProtectWorkspace  bool   `json:"protectWorkspace,omitempty"`
 	DataDir           string `json:"dataDir,omitempty"`
 	WebViewProfileDir string `json:"webViewProfileDir,omitempty"`
 	TargetVersion     string `json:"targetVersion,omitempty"`
@@ -244,8 +245,11 @@ func RunHelperRequest(req HelperRequest) error {
 	}
 	result.Phase = "launch"
 	_ = writeRecovery()
-	if err := relaunchInstall(req); err != nil {
+	if err := protectedRelaunch(req); err != nil {
 		wrapped := fail(prepStepStartHelper, err)
+		if errors.Is(err, errRecoveryRequired) {
+			return wrapped
+		}
 		if restoreErr := RestoreBackup(req); restoreErr == nil && pathExists(req.TargetPath) {
 			result.Restored = true
 			result.Status = "rolled_back"

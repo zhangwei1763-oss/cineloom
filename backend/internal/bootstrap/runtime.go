@@ -138,6 +138,12 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 	}
 	reportPhase("migrate", "正在更新本地数据库结构")
 	if cfg.AutoMigrate {
+		if cfg.Profile == ProfileDesktop {
+			if err = database.SnapshotBeforeUpgrade(db); err != nil {
+				cleanupDB()
+				return nil, fmt.Errorf("升级前快照失败，未执行迁移: %w", err)
+			}
+		}
 		err = database.MigrateLocalSchema(db)
 	} else {
 		err = database.RequireLocalSchema(db)

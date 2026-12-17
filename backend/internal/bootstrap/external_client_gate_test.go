@@ -370,12 +370,12 @@ func TestAgentClientSetupShapes(t *testing.T) {
 			if err := json.Unmarshal([]byte(value), &config); err != nil {
 				t.Fatal(err)
 			}
-			entry := config.Servers["beeftv"]
+			entry := config.Servers["cineloom"]
 			if !filepath.IsAbs(entry.Command) || filepath.Base(filepath.Dir(entry.Command)) != "cli" {
 				t.Fatalf("unsafe CLI command: %q", entry.Command)
 			}
-			if entry.Env["BEEFTV_DATA_DIR"] != harness.dataDir {
-				t.Fatalf("wrong workspace directory: %q", entry.Env["BEEFTV_DATA_DIR"])
+			if entry.Env["CINELOOM_DATA_DIR"] != harness.dataDir {
+				t.Fatalf("wrong workspace directory: %q", entry.Env["CINELOOM_DATA_DIR"])
 			}
 		}
 		if title, _ := setup["title"].(string); title == "" {

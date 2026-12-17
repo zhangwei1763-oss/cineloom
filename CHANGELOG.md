@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.0-beta.1
+
+- Windows x64 和 macOS ARM64 双平台发布验收，隔离正式版与 Beta 更新清单和工作区。
+- 引入升级快照、迁移副本校验、启动调用失败恢复及任务保护。
+- 签名更新包发布前验证，模拟清单上传失败恢复及防降级。
+
+
 All notable public changes to BeefTV are documented in this file.
 
 ## Unreleased

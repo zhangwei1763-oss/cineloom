@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	"infinite-canvas/backend/internal/buildinfo"
 	"infinite-canvas/backend/internal/desktopstorage"
 	"infinite-canvas/backend/internal/desktopupdate"
 	"infinite-canvas/backend/internal/webviewlock"
@@ -22,6 +23,15 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == desktopupdate.MigrationFlag {
+		if len(os.Args) != 4 || os.Args[3] != buildinfo.Current().Version {
+			os.Exit(2)
+		}
+		if err := migrateCandidate(os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	// The updater helper must run before defaultDataDir/runDesktopApp so a
 	// replacement never opens the user database or data directory.
 	if done, err := desktopupdate.HandleHelperCommand(os.Args); done {
@@ -162,6 +172,20 @@ func defaultDataDir() (string, error) {
 }
 
 func resolveDesktopStorage() (string, string, error) {
+	dir, root, err := resolveBaseStorage()
+	if err != nil || !desktopupdate.IsBeta(buildinfo.Current().Version) {
+		return dir, root, err
+	}
+	// Keep explicit portable and inherited relaunch paths isolated as well.
+	return betaWorkspace(dir), "", nil
+}
+func betaWorkspace(dir string) string {
+	if filepath.Base(filepath.Clean(dir)) == "cineloom-beta" {
+		return dir
+	}
+	return filepath.Join(dir, "cineloom-beta")
+}
+func resolveBaseStorage() (string, string, error) {
 	for i := 1; i < len(os.Args); i++ {
 		arg := os.Args[i]
 		if arg == "--data-dir" {

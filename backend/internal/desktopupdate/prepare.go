@@ -121,6 +121,7 @@ func (e *Engine) prepareAndStartHelper(ctx context.Context, staged *stagedUpdate
 		webViewProfileDir = resolvePlatformWebViewProfileDir(target.Path, e.dataDir)
 	}
 	req := HelperRequest{
+		ProtectWorkspace:  e.helper == nil && e.dataDir != "",
 		DataDir:           e.dataDir,
 		WebViewProfileDir: webViewProfileDir,
 		TargetVersion:     staged.version,

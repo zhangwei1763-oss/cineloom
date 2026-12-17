@@ -237,6 +237,10 @@ func (e *Engine) CheckForUpdate(ctx context.Context) (UpdateState, error) {
 		e.fail(publicError(err))
 		return e.snapshot(), wrapPublic(err)
 	}
+	if IsBeta(e.currentVersion) != IsBeta(payload.Version) {
+		e.fail("正式版和测试版更新通道不匹配")
+		return e.snapshot(), ErrWrongPlatform
+	}
 	cmp, err := compareStable(e.currentVersion, payload.Version)
 	if err != nil {
 		e.fail("更新版本号无效。")

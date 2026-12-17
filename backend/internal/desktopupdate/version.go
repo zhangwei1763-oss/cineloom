@@ -33,16 +33,28 @@ func parseStableVersion(value string) (versionTriple, error) {
 }
 
 func compareStable(current, latest string) (int, error) {
-	latestTriple, err := parseStableVersion(latest)
+	latestTriple, latestBeta, err := releaseVersion(latest)
 	if err != nil {
 		return 0, err
 	}
-	currentTriple, err := parseStableVersion(current)
+	currentTriple, currentBeta, err := releaseVersion(current)
 	if err != nil {
 		// Non-release builds (dev) may move forward onto a published tag.
 		return -1, nil
 	}
-	return compareTriple(currentTriple, latestTriple), nil
+	if (currentBeta > 0) != (latestBeta > 0) {
+		return 0, fmt.Errorf("正式版和测试版更新通道不匹配")
+	}
+	if cmp := compareTriple(currentTriple, latestTriple); cmp != 0 {
+		return cmp, nil
+	}
+	if currentBeta < latestBeta {
+		return -1, nil
+	}
+	if currentBeta > latestBeta {
+		return 1, nil
+	}
+	return 0, nil
 }
 
 func compareTriple(current, latest versionTriple) int {

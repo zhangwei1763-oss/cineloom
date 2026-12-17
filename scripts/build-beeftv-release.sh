@@ -55,7 +55,9 @@ LDFLAGS="-X infinite-canvas/backend/internal/buildinfo.Version=$VERSION_VALUE -X
 if [[ -n "${BEEFTV_UPDATER_PUBLIC_KEY:-}" ]]; then
   [[ "$BEEFTV_DIST_PLATFORM" =~ ^darwin-(amd64|arm64)$ ]] || { echo "Unsupported signed update target" >&2; exit 1; }
   [[ "$BEEFTV_UPDATER_PUBLIC_KEY" =~ ^[a-zA-Z0-9+/]{43}=$ ]] || { echo "Invalid updater public key" >&2; exit 1; }
-  LDFLAGS="$LDFLAGS -X infinite-canvas/backend/internal/desktopupdate.FeedURL=https://github.com/zhangwei1763-oss/cineloom/releases/download/updates-$BEEFTV_DIST_PLATFORM/desktop-update.json -X infinite-canvas/backend/internal/desktopupdate.PublicKey=$BEEFTV_UPDATER_PUBLIC_KEY"
+  UPDATE_TAG="updates-$BEEFTV_DIST_PLATFORM"
+  if [[ "$VERSION_VALUE" == *-beta.* ]]; then UPDATE_TAG="updates-beta-$BEEFTV_DIST_PLATFORM"; fi
+  LDFLAGS="$LDFLAGS -X infinite-canvas/backend/internal/desktopupdate.FeedURL=https://github.com/zhangwei1763-oss/cineloom/releases/download/$UPDATE_TAG/desktop-update.json -X infinite-canvas/backend/internal/desktopupdate.PublicKey=$BEEFTV_UPDATER_PUBLIC_KEY"
 fi
 if [[ -n "${BEEFTV_EXTRA_LDFLAGS:-}" ]]; then
   LDFLAGS="$LDFLAGS $BEEFTV_EXTRA_LDFLAGS"

@@ -47,3 +47,41 @@ func TestCineLoomSignedWindowsUpdate(t *testing.T) {
 		t.Fatal("accepted mismatched signing keys")
 	}
 }
+
+func TestCineLoomBetaPackages(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(privateKeyEnv, base64.StdEncoding.EncodeToString(priv))
+	t.Setenv(publicKeyEnv, base64.StdEncoding.EncodeToString(pub))
+	dir := t.TempDir()
+	key := filepath.Join(dir, "key.pub")
+	notes := filepath.Join(dir, "notes.md")
+	if err := os.WriteFile(key, []byte(base64.StdEncoding.EncodeToString(pub)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(notes, []byte("beta"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for platform, input := range map[string]string{
+		"darwin-arm64":  writeFakeDarwinApp(t, filepath.Join(dir, "CineLoom.app")),
+		"windows-amd64": writeFakeWindowsBin(t, t.TempDir()),
+	} {
+		out := t.TempDir()
+		if err := publishCineLoom([]string{platform, input, out, "v1.3.0-beta.2", strings.Repeat("b", 40), notes}); err != nil {
+			t.Fatal(platform, err)
+		}
+		archive := filepath.Join(out, "CineLoom-"+platform+"-v1.3.0-beta.2-bbbbbbbbbbbb.zip")
+		args := []string{key, filepath.Join(out, "desktop-update.json"), platform, archive}
+		if err := verifyCineLoom(args); err != nil {
+			t.Fatal(platform, err)
+		}
+		if err := os.WriteFile(archive, []byte("changed"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if verifyCineLoom(args) == nil {
+			t.Fatal("accepted damaged update")
+		}
+	}
+}

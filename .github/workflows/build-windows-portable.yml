@@ -1,0 +1,74 @@
+name: Build Windows Portable Package
+
+on:
+  push:
+    branches:
+      - windows
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: cineloom-windows-release
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup MSYS2 MinGW-w64 (UCRT64 GCC for go-sqlite3 CGO)
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc
+          path-type: inherit
+
+      - name: Add UCRT64 bin to PATH
+        shell: pwsh
+        run: |
+          $ucrt = Join-Path "${{ steps.msys2.outputs.msys2-location }}" "ucrt64\bin"
+          if (Test-Path $ucrt) {
+            $ucrt | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          if (Test-Path "C:\msys64\ucrt64\bin") {
+            "C:\msys64\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - name: Verify toolchain
+        shell: pwsh
+        run: |
+          go version
+          bun --version
+          gcc --version
+
+      - name: Build CineLoom Windows x64 Portable ZIP
+        env:
+          BEEFTV_UPDATER_PUBLIC_KEY: ${{ vars.CINELOOM_UPDATER_PUBLIC_KEY }}
+        shell: pwsh
+        run: |
+          .\scripts\build-cineloom-windows-portable.ps1 `
+            -OutputDir "$env:RUNNER_TEMP\CineLoom-Windows-x64-Portable" `
+            -ZipOutput "$env:RUNNER_TEMP\CineLoom-Windows-x64-Portable.zip"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CineLoom-Windows-x64-Portable
+          path: ${{ runner.temp }}\CineLoom-Windows-x64-Portable.zip
+          retention-days: 30
