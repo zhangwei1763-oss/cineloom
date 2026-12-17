@@ -1,5 +1,6 @@
 /** 应用内展示用的中文摘要。 */
 export const appChangelogZh: { version: string; changes: string[] }[] = [
+    { version: "v1.2.0", changes: ["新增桌面端自动检查、后台下载、下载完成提醒与版本说明，可在设置中单独调整。", "更新包经签名及完整性校验后，需手动确认安装并重启；存在未结束任务时会阻止安装。", "Windows 绿色版更新仅替换应用和随包组件，保留工作区、本地服务和用户插件。"] },
     {
         version: "v2.7.0",
         changes: [

@@ -23,7 +23,19 @@ export type DesktopUpdateScheduler = {
     interval: (tick: () => void, ms: number) => () => void;
 };
 
+const preferencesKey = "cineloom.desktop.update.v1";
+export function readUpdatePreferences() {
+    try {
+        const saved = JSON.parse(window.localStorage.getItem(preferencesKey) || "{}");
+        return { check: saved?.check !== false, download: saved?.download !== false, notify: saved?.notify !== false };
+    } catch { return { check: true, download: false, notify: true }; }
+}
+export function saveUpdatePreferences(value: ReturnType<typeof readUpdatePreferences>) {
+    window.localStorage.setItem(preferencesKey, JSON.stringify(value));
+}
+
 export type DesktopUpdateControllerOptions = {
+    preferences?: typeof readUpdatePreferences;
 	/** Save deadline; expiration must never continue into native installation. */
 	persistTimeoutMs?: number;
     getBinding?: () => DesktopRuntimeBinding | undefined;
@@ -39,7 +51,7 @@ export type DesktopUpdateController = {
     getSnapshot: () => DesktopUpdateSnapshot;
     subscribe: (listener: (snapshot: DesktopUpdateSnapshot) => void) => () => void;
     start: () => Promise<void>;
-    check: () => Promise<void>;
+    check: (automatic?: boolean) => Promise<void>;
     download: () => Promise<void>;
     install: () => Promise<void>;
     forceInstall: () => Promise<void>;
@@ -365,7 +377,7 @@ export function createDesktopUpdateController(options: DesktopUpdateControllerOp
         return startPromise;
     };
 
-    const runStartup = async () => {
+    const runStartup = async (manual = false) => {
         if (!isDesktopRuntime()) {
             apply(emptyDesktopUpdateState(fallbackVersion), { persistBusy: false, actionBusy: false });
             return;
@@ -383,12 +395,15 @@ export function createDesktopUpdateController(options: DesktopUpdateControllerOp
             if (quietInitial.status === "disabled" || quietInitial.status === "downloading" || quietInitial.status === "ready" || quietInitial.status === "installing") {
                 return;
             }
+            if (!manual && options.preferences && !options.preferences().check) return;
             lastAction = "check";
             apply({ ...quietInitial, status: "checking", error: "" });
             try {
                 const next = parseDesktopUpdateState(await binding.CheckForUpdate(), quietInitial.currentVersion || fallbackVersion);
                 if (disposed) return;
                 apply(next);
+                const prefs = options.preferences?.();
+                if (!manual && next.status === "available" && prefs?.check && prefs.download) await download();
             } catch (error) {
                 if (disposed) return;
                 apply({ ...quietInitial, status: "error", error: bindingErrorMessage(error) || "无法检查更新，请检查网络后重试。" });
@@ -513,20 +528,19 @@ export function createDesktopUpdateController(options: DesktopUpdateControllerOp
             await download();
             return;
         }
-        startPromise = null;
-        lastAction = "check";
-        await start();
+        await check();
     };
 
-    const check = async () => {
+    const check = async (automatic = false) => {
+        if (automatic && options.preferences && !options.preferences().check) return;
         if (actionBusy || persistBusy || !(
             state.status === "idle" ||
             state.status === "available" ||
             (state.status === "error" && (lastAction === "check" || lastAction === "none"))
         )) return;
-        startPromise = null;
         lastAction = "check";
-        await start();
+        startPromise = runStartup(!automatic);
+        await startPromise;
     };
 
     const downloadAndInstall = async () => {
@@ -569,7 +583,7 @@ let sharedController: DesktopUpdateController | null = null;
 
 export function getSharedDesktopUpdateController(): DesktopUpdateController {
     if (!sharedController) {
-        sharedController = createDesktopUpdateController();
+        sharedController = createDesktopUpdateController({ preferences: readUpdatePreferences });
     }
     return sharedController;
 }

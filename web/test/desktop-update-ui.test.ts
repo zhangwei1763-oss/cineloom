@@ -28,7 +28,9 @@ describe("desktop update UI contract", () => {
         expect(shell).toContain("useDesktopUpdateBootstrap");
         expect(update).toContain("AppChangelogButton");
         expect(update).toContain("showVersion");
-        expect(update).toContain("updater.downloadAndInstall()");
+        expect(update).toContain("updater.download()");
+        expect(update).toContain("updater.install()");
+        expect(update).not.toContain("updater.downloadAndInstall()");
         expect(update).toContain("AppModal");
         expect(update).toContain("仍然更新");
         expect(update).toContain("尚未保存的修改可能丢失");
@@ -60,7 +62,7 @@ describe("desktop update UI contract", () => {
         expect(service).toContain("DownloadUpdate");
         expect(service).toContain("InstallUpdate");
         expect(hook).toContain("DESKTOP_UPDATE_CHECK_INTERVAL_MS");
-        expect(hook).toContain("controller.check()");
+        expect(hook).toContain("controller.check(true)");
         expect(service).toContain("flushCanvasStorePersistence");
         expect(runtime).toContain("UpdateStatus");
         expect(runtime).toContain("currentVersion");

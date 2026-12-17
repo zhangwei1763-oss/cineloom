@@ -61,7 +61,7 @@ func WriteDarwinLayout(root, marker string) error {
 	if err := writeAgentLayout(filepath.Join(root, appBundleName, "Contents", "Resources", "agent-host"), "runtime/bin/node", marker); err != nil {
 		return err
 	}
-	exe := filepath.Join(root, appBundleName, "Contents", "MacOS", "BeefTV")
+	exe := filepath.Join(root, appBundleName, "Contents", "MacOS", "CineLoom")
 	plist := filepath.Join(root, appBundleName, "Contents", "Info.plist")
 	plugin := filepath.Join(root, appBundleName, "Contents", "Resources", pluginDirName, "official.beeftv-plugin")
 	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
@@ -111,23 +111,23 @@ func WriteWindowsLayout(root, marker string) error {
 
 func DarwinZipFiles(marker string) (map[string][]byte, map[string]bool) {
 	files := map[string][]byte{
-		"BeefTV.app/Contents/MacOS/BeefTV":                                     []byte("#!/bin/sh\necho " + marker + "\n"),
-		"BeefTV.app/Contents/Info.plist":                                       []byte("<plist></plist>"),
-		"BeefTV.app/Contents/Resources/plugin-packages/official.beeftv-plugin": []byte("official-" + marker),
+		"CineLoom.app/Contents/MacOS/CineLoom":                                     []byte("#!/bin/sh\necho " + marker + "\n"),
+		"CineLoom.app/Contents/Info.plist":                                       []byte("<plist></plist>"),
+		"CineLoom.app/Contents/Resources/plugin-packages/official.beeftv-plugin": []byte("official-" + marker),
 	}
-	files["BeefTV.app/Contents/MacOS/cli/beeftv"] = []byte("#!/bin/sh\necho cli-" + marker + "\n")
-	execFiles := map[string]bool{"BeefTV.app/Contents/MacOS/BeefTV": true, "BeefTV.app/Contents/MacOS/cli/beeftv": true}
+	files["CineLoom.app/Contents/MacOS/cli/cineloom"] = []byte("#!/bin/sh\necho cli-" + marker + "\n")
+	execFiles := map[string]bool{"CineLoom.app/Contents/MacOS/CineLoom": true, "CineLoom.app/Contents/MacOS/cli/cineloom": true}
 	for name, body := range agentFiles("runtime/bin/node", marker) {
-		files["BeefTV.app/Contents/Resources/agent-host/"+name] = body
+		files["CineLoom.app/Contents/Resources/agent-host/"+name] = body
 	}
-	execFiles["BeefTV.app/Contents/Resources/agent-host/runtime/bin/node"] = true
+	execFiles["CineLoom.app/Contents/Resources/agent-host/runtime/bin/node"] = true
 	return files, execFiles
 }
 
 func WindowsZipFiles(marker string) (map[string][]byte, map[string]bool) {
 	files := map[string][]byte{
-		"BeefTV.exe":                             []byte("MZ-" + marker),
-		"cli/beeftv.exe":                         []byte("MZ-cli-" + marker),
+		"CineLoom.exe":                             []byte("MZ-" + marker),
+		"cli/cineloom.exe":                         []byte("MZ-cli-" + marker),
 		"plugin-packages/official.beeftv-plugin": []byte("official-" + marker),
 	}
 	for name, body := range agentFiles("runtime/node.exe", marker) {

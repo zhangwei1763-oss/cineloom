@@ -402,7 +402,7 @@ func publicInstallError(err error) string {
 		case prepStepVerify, prepStepValidateLayout:
 			return "无法读取已下载的更新文件，请检查权限或重新下载更新。"
 		case prepStepStartHelper:
-			return "更新程序被系统或安全软件拦截，请允许 BeefTV 运行后重试，或下载安装包手动更新。"
+			return "更新程序被系统或安全软件拦截，请允许 CineLoom 运行后重试，或下载安装包手动更新。"
 		case prepStepWaitPrepared:
 			return "更新程序无权协同当前应用进程，请关闭应用后下载安装包手动更新，或以相同权限重试。"
 		default:
@@ -413,12 +413,12 @@ func publicInstallError(err error) string {
 		case prepStepVerify, prepStepValidateLayout:
 			return "更新文件缺失，可能被安全软件删除，请重新下载更新。"
 		case prepStepCopyHelper, prepStepStartHelper:
-			return "更新程序缺失，可能被安全软件隔离，请将 BeefTV 加入白名单后重新下载安装。"
+			return "更新程序缺失，可能被安全软件隔离，请将 CineLoom 加入白名单后重新下载安装。"
 		default:
 			return "更新所需文件缺失，请重新下载更新。"
 		}
 	case kernel.UpdateReasonVirusBlocked:
-		return "更新程序被安全软件拦截，请将 BeefTV 加入白名单后重新下载安装。"
+		return "更新程序被安全软件拦截，请将 CineLoom 加入白名单后重新下载安装。"
 	case kernel.UpdateReasonElevationRequired:
 		return "当前目录需要管理员权限才能更新，请以管理员身份运行后重试。"
 	case kernel.UpdateReasonPolicyBlocked:

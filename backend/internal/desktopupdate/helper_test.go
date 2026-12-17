@@ -110,7 +110,7 @@ func TestSpawnedHelperReplacesInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	helperPath := filepath.Join(work, "BeefTV-update-helper")
+	helperPath := filepath.Join(work, "CineLoom-update-helper")
 	if runtime.GOOS == "windows" {
 		helperPath += ".exe"
 	}
@@ -126,7 +126,7 @@ func TestSpawnedHelperReplacesInstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("helper: %v\n%s", err, out)
 	}
-	installed := filepath.Join(req.TargetPath, "Contents", "MacOS", "BeefTV")
+	installed := filepath.Join(req.TargetPath, "Contents", "MacOS", "CineLoom")
 	if runtime.GOOS == "windows" {
 		installed = filepath.Join(oldDir, pluginDirName, "official.beeftv-plugin")
 	}
@@ -143,7 +143,7 @@ func TestSpawnedHelperReplacesInstall(t *testing.T) {
 	if err := cleanupCompletedUpdates(Target{Path: req.TargetPath, Platform: req.Platform}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if pathExists(work) || (runtime.GOOS == "windows" && pathExists(filepath.Join(oldDir, ".BeefTV.update.lock"))) {
+	if pathExists(work) || (runtime.GOOS == "windows" && pathExists(filepath.Join(oldDir, ".CineLoom.update.lock"))) {
 		t.Fatal("confirmed startup retained update files")
 	}
 }
@@ -243,7 +243,7 @@ func TestRunHelperRequestAbortsBeforeSwapWhenAbortedMarkerPresent(t *testing.T) 
 		}
 		platform = "darwin-arm64"
 		targetPath = filepath.Join(root, appBundleName)
-		installed = filepath.Join(targetPath, "Contents", "MacOS", "BeefTV")
+		installed = filepath.Join(targetPath, "Contents", "MacOS", "CineLoom")
 	}
 	if err := os.WriteFile(filepath.Join(work, abortedMarkerName), []byte("aborted\n"), 0o600); err != nil {
 		t.Fatal(err)

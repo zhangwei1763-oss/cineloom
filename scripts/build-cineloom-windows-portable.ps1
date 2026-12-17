@@ -45,6 +45,14 @@ try {
 
 $buildTime = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
 $ldflags = "-s -w -H windowsgui -X infinite-canvas/backend/internal/buildinfo.Version=$versionValue -X infinite-canvas/backend/internal/buildinfo.Commit=$commitValue -X infinite-canvas/backend/internal/buildinfo.BuildTime=$buildTime"
+# Only the verification key is distributed; signing is a separate release step.
+if (-not $env:BEEFTV_UPDATER_PUBLIC_KEY) {
+    $env:BEEFTV_UPDATER_PUBLIC_KEY = (Get-Content -LiteralPath (Join-Path $repoRoot "desktop-update.pub") -Raw).Trim()
+}
+if ($env:BEEFTV_UPDATER_PUBLIC_KEY) {
+    if ($env:BEEFTV_UPDATER_PUBLIC_KEY -cnotmatch '^[a-zA-Z0-9+/]{43}=$') { throw "Invalid updater public key" }
+    $ldflags += " -X infinite-canvas/backend/internal/desktopupdate.FeedURL=https://github.com/zhangwei1763-oss/cineloom/releases/download/updates-windows-amd64/desktop-update.json -X infinite-canvas/backend/internal/desktopupdate.PublicKey=$env:BEEFTV_UPDATER_PUBLIC_KEY"
+}
 
 Write-Host "[1/7] Checking toolchain (go, bun, gcc)..." -ForegroundColor Cyan
 foreach ($cmd in @("go", "bun", "gcc")) {

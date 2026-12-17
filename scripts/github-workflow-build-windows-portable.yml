@@ -9,6 +9,8 @@ on:
 permissions:
   contents: write
 
+concurrency: cineloom-windows-release
+
 jobs:
   build-windows-x64:
     runs-on: windows-latest
@@ -56,11 +58,25 @@ jobs:
           gcc --version
 
       - name: Build CineLoom Windows x64 Portable ZIP
+        env:
+          BEEFTV_UPDATER_PUBLIC_KEY: ${{ vars.CINELOOM_UPDATER_PUBLIC_KEY }}
         shell: pwsh
         run: |
           .\scripts\build-cineloom-windows-portable.ps1 `
             -OutputDir "$env:RUNNER_TEMP\CineLoom-Windows-x64-Portable" `
             -ZipOutput "$env:RUNNER_TEMP\CineLoom-Windows-x64-Portable.zip"
+
+      - name: Verify and sign desktop update
+        if: github.ref == 'refs/heads/windows' && vars.CINELOOM_UPDATER_PUBLIC_KEY != ''
+        shell: pwsh
+        working-directory: backend
+        env:
+          BEEFTV_UPDATER_PUBLIC_KEY: ${{ vars.CINELOOM_UPDATER_PUBLIC_KEY }}
+          BEEFTV_UPDATER_PRIVATE_KEY: ${{ secrets.CINELOOM_UPDATER_PRIVATE_KEY }}
+        run: |
+          $version = (Get-Content ../VERSION -Raw).Trim()
+          go run ./cmd/update-release cineloom windows-amd64 "$env:RUNNER_TEMP\CineLoom-Windows-x64-Portable" "$env:RUNNER_TEMP\signed" $version "$env:GITHUB_SHA" ../UPDATE_NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw "Desktop update validation failed" }
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
@@ -83,3 +99,24 @@ jobs:
           files: ${{ runner.temp }}\CineLoom-Windows-x64-Portable.zip
           make_latest: false
           prerelease: true
+
+      - name: Publish verified desktop update
+        if: github.ref == 'refs/heads/windows' && vars.CINELOOM_UPDATER_PUBLIC_KEY != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: updates-windows-amd64
+          name: CineLoom Windows signed update
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: ${{ runner.temp }}/signed/CineLoom-windows-amd64-*.zip
+
+      - name: Activate update after successful archive upload
+        if: github.ref == 'refs/heads/windows' && vars.CINELOOM_UPDATER_PUBLIC_KEY != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: updates-windows-amd64
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: ${{ runner.temp }}/signed/desktop-update.json

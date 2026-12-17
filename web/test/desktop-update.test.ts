@@ -774,3 +774,26 @@ test("persistWorkspaceBeforeDesktopInstall flushes pending local canvas debounce
         state.mockRestore();
     }
 });
+
+test("automatic checks respect preferences and never trigger installation", async () => {
+    const mock = mockBinding(state({ status: "idle" }));
+    const prefs = { check: false, download: true, notify: true };
+    const controller = createDesktopUpdateController({
+        getBinding: () => mock.binding, isDesktopRuntime: () => true, preferences: () => prefs,
+    });
+    try {
+        await controller.start();
+        await controller.check(true);
+        expect(mock.calls.check).toBe(0);
+        mock.setState(state({ status: "available", latestVersion: "v2.0.0" }));
+        await controller.check();
+        expect(mock.calls.check).toBe(1);
+        expect(mock.calls.download).toBe(0);
+        prefs.check = true;
+        mock.binding.DownloadUpdate = async () => { mock.calls.download++; return state({ status: "ready" }); };
+        await controller.check(true);
+        expect(mock.calls.download).toBe(1);
+        expect(controller.getSnapshot().state.status).toBe("ready");
+        expect(mock.calls.install).toBe(0);
+    } finally { controller.dispose(); }
+});

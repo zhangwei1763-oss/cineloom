@@ -381,17 +381,17 @@ func packageNamed(t *testing.T, dir, platform, version string) string {
 		}
 		writer := zip.NewWriter(file)
 		for name, body := range map[string]string{
-			"BeefTV.app/Contents/MacOS/BeefTV":                                                                   "binary-" + version,
-			"BeefTV.app/Contents/MacOS/cli/beeftv":                                                               "cli",
-			"BeefTV.app/Contents/Info.plist":                                                                     "<plist>" + version + "</plist>",
-			"BeefTV.app/Contents/Resources/plugin-packages/core.beeftv-plugin":                                   "plugin",
-			"BeefTV.app/Contents/Resources/agent-host/server.mjs":                                                "host",
-			"BeefTV.app/Contents/Resources/agent-host/session-identity.mjs":                                      "identity",
-			"BeefTV.app/Contents/Resources/agent-host/canvas-turn.mjs":                                           "turn",
-			"BeefTV.app/Contents/Resources/agent-host/request-budget.mjs":                                        "budget",
-			"BeefTV.app/Contents/Resources/agent-host/package.json":                                              "{}",
-			"BeefTV.app/Contents/Resources/agent-host/runtime/bin/node":                                          "node",
-			"BeefTV.app/Contents/Resources/agent-host/node_modules/@earendil-works/pi-coding-agent/package.json": "{}",
+			"CineLoom.app/Contents/MacOS/CineLoom":                                                                   "binary-" + version,
+			"CineLoom.app/Contents/MacOS/cli/cineloom":                                                               "cli",
+			"CineLoom.app/Contents/Info.plist":                                                                     "<plist>" + version + "</plist>",
+			"CineLoom.app/Contents/Resources/plugin-packages/core.beeftv-plugin":                                   "plugin",
+			"CineLoom.app/Contents/Resources/agent-host/server.mjs":                                                "host",
+			"CineLoom.app/Contents/Resources/agent-host/session-identity.mjs":                                      "identity",
+			"CineLoom.app/Contents/Resources/agent-host/canvas-turn.mjs":                                           "turn",
+			"CineLoom.app/Contents/Resources/agent-host/request-budget.mjs":                                        "budget",
+			"CineLoom.app/Contents/Resources/agent-host/package.json":                                              "{}",
+			"CineLoom.app/Contents/Resources/agent-host/runtime/bin/node":                                          "node",
+			"CineLoom.app/Contents/Resources/agent-host/node_modules/@earendil-works/pi-coding-agent/package.json": "{}",
 		} {
 			header := &zip.FileHeader{Name: name, Method: zip.Deflate}
 			header.SetMode(0o755)
@@ -417,7 +417,7 @@ func packageNamed(t *testing.T, dir, platform, version string) string {
 	}
 	switch platform {
 	case platformDarwinARM64, platformDarwinAMD64:
-		writeFakeDarwinApp(t, filepath.Join(input, "BeefTV.app"))
+		writeFakeDarwinApp(t, filepath.Join(input, "CineLoom.app"))
 	case platformWindowsAMD64:
 		writeFakeWindowsBin(t, input)
 	}

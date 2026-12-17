@@ -42,6 +42,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	switch args[0] {
+	case "cineloom":
+		return publishCineLoom(args[1:])
 	case "gen-key":
 		return cmdGenKey(args[1:], stdout, stderr)
 	case "public-key":

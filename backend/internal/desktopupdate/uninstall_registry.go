@@ -2,7 +2,7 @@ package desktopupdate
 
 import "strings"
 
-const windowsUninstallRegistryKeyPath = `Software\Microsoft\Windows\CurrentVersion\Uninstall\BeefTV`
+const windowsUninstallRegistryKeyPath = `Software\Microsoft\Windows\CurrentVersion\Uninstall\CineLoom`
 
 var syncWindowsUninstallRegistryVersion = syncWindowsUninstallDisplayVersion
 
