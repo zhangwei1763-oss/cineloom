@@ -1,4 +1,4 @@
-CineLoom v1.3.0-beta.1 · 自动更新验收版（Windows x64 / macOS Apple Silicon）
+CineLoom v1.3.0-beta.2 · 自动更新验收版（Windows x64 / macOS Apple Silicon）
 请解压到与正式版不同的目录。首次安装使用独立的 cineloom-beta 工作区，不会自动带入正式版数据。
 新增升级前数据库快照、副本迁移校验、启动调用失败恢复，以及生成、导出与助手忙碌时的安装保护。
 仅接收 Beta 通道签名更新；请用测试项目验收，不要直接操作正式工作区。

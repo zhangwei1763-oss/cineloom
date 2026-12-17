@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -64,10 +65,12 @@ func TestCineLoomBetaPackages(t *testing.T) {
 	if err := os.WriteFile(notes, []byte("beta"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for platform, input := range map[string]string{
-		"darwin-arm64":  writeFakeDarwinApp(t, filepath.Join(dir, "CineLoom.app")),
-		"windows-amd64": writeFakeWindowsBin(t, t.TempDir()),
-	} {
+	inputs := map[string]string{"windows-amd64": writeFakeWindowsBin(t, t.TempDir())}
+	// Windows cannot represent a macOS executable bit. Test that archive on Unix runners.
+	if runtime.GOOS != "windows" {
+		inputs["darwin-arm64"] = writeFakeDarwinApp(t, filepath.Join(dir, "CineLoom.app"))
+	}
+	for platform, input := range inputs {
 		out := t.TempDir()
 		if err := publishCineLoom([]string{platform, input, out, "v1.3.0-beta.2", strings.Repeat("b", 40), notes}); err != nil {
 			t.Fatal(platform, err)
