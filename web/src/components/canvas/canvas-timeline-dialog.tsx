@@ -78,6 +78,70 @@ export async function runTimelineDialogSaveAttempt(save: () => Promise<void>, cl
     }
 }
 
+function extractResourceKeyFromNode(node: CanvasNodeData | undefined): string {
+    if (!node) return "";
+    const storageKey = node.metadata?.storageKey?.trim() || "";
+    if (storageKey.startsWith("resource:")) return storageKey;
+    const content = node.metadata?.content?.trim() || "";
+    const match = content.match(/^\/api\/resources\/([^/]+)\//);
+    return match ? `resource:${match[1]}` : "";
+}
+
+export function findStaleTimelineClipNodeIds(clips: TimelineClip[], nodes: CanvasNodeData[]): string[] {
+    if (!clips.length || !nodes.length) return [];
+    const nodeById = new Map(nodes.map((item) => [item.id, item]));
+    const stale = new Set<string>();
+    for (const clip of clips) {
+        if (clip.kind === "subtitle" || !clip.nodeId) continue;
+        const clipKey = clip.directMedia?.storageKey?.trim() || "";
+        if (!clipKey.startsWith("resource:")) continue;
+        const nodeKey = extractResourceKeyFromNode(nodeById.get(clip.nodeId));
+        if (nodeKey && nodeKey !== clipKey) {
+            stale.add(clip.nodeId);
+        }
+    }
+    return Array.from(stale);
+}
+
+export function refreshStaleTimelineClips(project: TimelineProject, nodes: CanvasNodeData[]): TimelineProject {
+    const nodeById = new Map(nodes.map((item) => [item.id, item]));
+    let changed = false;
+    const nextClips = project.clips.map((clip) => {
+        if (clip.kind === "subtitle" || !clip.nodeId) return clip;
+        const clipKey = clip.directMedia?.storageKey?.trim() || "";
+        if (!clipKey.startsWith("resource:")) return clip;
+        const node = nodeById.get(clip.nodeId);
+        const nodeKey = extractResourceKeyFromNode(node);
+        if (!node || !nodeKey || nodeKey === clipKey) return clip;
+        changed = true;
+        const resourceId = nodeKey.slice("resource:".length);
+        const nextDurMs = typeof node.metadata?.durationMs === "number" && node.metadata.durationMs > 0
+            ? Math.round(node.metadata.durationMs)
+            : clip.sourceDurationMs;
+        return {
+            ...clip,
+            sourceDurationMs: nextDurMs,
+            directMedia: {
+                ...clip.directMedia,
+                id: resourceId,
+                kind: clip.directMedia?.kind || (clip.kind === "audio" ? "audio" : clip.kind === "image" ? "image" : "video"),
+                title: clip.directMedia?.title || node.title || clip.title || resourceId,
+                storageKey: nodeKey,
+                assetId: node.metadata?.assetId || clip.directMedia?.assetId,
+                url: node.metadata?.content || clip.directMedia?.url || "",
+                mimeType: node.metadata?.mimeType || clip.directMedia?.mimeType,
+                durationMs: nextDurMs || clip.directMedia?.durationMs,
+            },
+        };
+    });
+    if (!changed) return project;
+    return {
+        ...project,
+        clips: nextClips,
+        updatedAt: new Date().toISOString(),
+    };
+}
+
 export function CanvasTimelineDialog({
     projectId,
     node = null,
@@ -158,6 +222,12 @@ export function CanvasTimelineDialog({
     const trackAreaRef = useRef<HTMLDivElement>(null);
     const uploadInputRef = useRef<HTMLInputElement>(null);
     const toolbarRef = useRef<HTMLDivElement>(null);
+    const staleClipNodeIds = useMemo(() => findStaleTimelineClipNodeIds(draft.clips, nodes), [draft.clips, nodes]);
+    const handleSyncStaleClips = useCallback(() => {
+        if (!staleClipNodeIds.length) return;
+        commitDraft((prev) => refreshStaleTimelineClips(prev, nodes));
+        message.success("已同步最新节点素材，请保存并重新渲染成片");
+    }, [commitDraft, message, nodes, staleClipNodeIds.length]);
     const addGroupProbeRef = useRef<HTMLDivElement>(null);
     const moreBtnRef = useRef<HTMLSpanElement>(null);
     const initializedRef = useRef(false);
@@ -791,6 +861,29 @@ export function CanvasTimelineDialog({
                     addGroupProbeRef={addGroupProbeRef}
                     uploadInputRef={uploadInputRef}
                 />
+
+                {staleClipNodeIds.length > 0 ? (
+                    <div
+                        role="status"
+                        className="flex items-center justify-between gap-3 border-b px-4 py-2 text-xs"
+                        style={{
+                            borderColor: theme.node.stroke,
+                            background: "rgba(245, 158, 11, 0.12)",
+                            color: theme.node.text,
+                        }}
+                    >
+                        <span>
+                            检测到 {staleClipNodeIds.length} 个画布节点已重新生成新素材，当前时间线仍引用旧版本，需同步后重渲才能生效。
+                        </span>
+                        <button
+                            type="button"
+                            className="shrink-0 cursor-pointer rounded-md border border-amber-500/50 bg-amber-500/20 px-2.5 py-1 text-xs font-medium text-amber-400 hover:bg-amber-500/30"
+                            onClick={handleSyncStaleClips}
+                        >
+                            同步最新节点素材
+                        </button>
+                    </div>
+                ) : null}
 
                 <div className="timeline-editor-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
                     <CanvasTimelinePreview

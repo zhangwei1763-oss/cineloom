@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,16 +43,17 @@ var (
 )
 
 type Voice struct {
-	PromptText   string `json:"promptText,omitempty"`
-	CloudDigest  string `json:"cloudDigest,omitempty"`
-	CloudRevoked bool   `json:"cloudRevoked,omitempty"`
-	ID           string `json:"id"`
-	Name        string `json:"name"`
-	FileName    string `json:"fileName,omitempty"`
-	DurationMs  int64  `json:"durationMs"`
-	SizeBytes   int64  `json:"sizeBytes"`
-	CreatedAt   string `json:"createdAt"`
-	PreviewURL  string `json:"previewUrl"`
+	PromptText     string `json:"promptText,omitempty"`
+	CloudDigest    string `json:"cloudDigest,omitempty"`
+	CloudRevoked   bool   `json:"cloudRevoked,omitempty"`
+	QualityWarning string `json:"qualityWarning,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	FileName       string `json:"fileName,omitempty"`
+	DurationMs     int64  `json:"durationMs"`
+	SizeBytes      int64  `json:"sizeBytes"`
+	CreatedAt      string `json:"createdAt"`
+	PreviewURL     string `json:"previewUrl"`
 }
 
 type metadataDocument struct {
@@ -228,14 +230,15 @@ func (s *Store) Import(ctx context.Context, name string, src io.Reader, original
 		}
 	}
 	created := Voice{
-		ID:          id,
-		Name:        cleanName,
-		FileName:    fileName,
-		DurationMs:  durationMs,
-		SizeBytes:   info.Size(),
-		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
-		PreviewURL:  previewPathFor(id),
-		CloudDigest: cloudDigest,
+		ID:             id,
+		Name:           cleanName,
+		FileName:       fileName,
+		DurationMs:     durationMs,
+		SizeBytes:      info.Size(),
+		CreatedAt:      time.Now().UTC().Format(time.RFC3339),
+		PreviewURL:     previewPathFor(id),
+		CloudDigest:    cloudDigest,
+		QualityWarning: inspectWAVQualityWarning(finalPath),
 	}
 	voices = append([]Voice{created}, voices...)
 	if err := s.saveMetadataLocked(voices); err != nil {
@@ -480,6 +483,11 @@ func (s *Store) loadAndReconcileLocked() ([]Voice, error) {
 				dirty = true
 			}
 		}
+		if item.QualityWarning == "" {
+			if warn := inspectWAVQualityWarning(filepath.Join(s.dir, item.FileName)); warn != "" {
+				item.QualityWarning = warn
+			}
+		}
 		result = append(result, item)
 	}
 
@@ -488,13 +496,14 @@ func (s *Store) loadAndReconcileLocked() ([]Voice, error) {
 			continue
 		}
 		v := Voice{
-			ID:         id,
-			Name:       id,
-			FileName:   id + ".wav",
-			DurationMs: probeWAVDurationMs(filepath.Join(s.dir, id+".wav")),
-			SizeBytes:  info.Size(),
-			CreatedAt:  info.ModTime().UTC().Format(time.RFC3339),
-			PreviewURL: previewPathFor(id),
+			ID:             id,
+			Name:           id,
+			FileName:       id + ".wav",
+			DurationMs:     probeWAVDurationMs(filepath.Join(s.dir, id+".wav")),
+			SizeBytes:      info.Size(),
+			CreatedAt:      info.ModTime().UTC().Format(time.RFC3339),
+			PreviewURL:     previewPathFor(id),
+			QualityWarning: inspectWAVQualityWarning(filepath.Join(s.dir, id+".wav")),
 		}
 		if refBytes, refErr := s.voxRef(id); refErr == nil {
 			v.CloudDigest = digest(refBytes)
@@ -663,6 +672,7 @@ func transcodeWithFFmpeg(ctx context.Context, srcPath, dstPath string) (int64, e
 		"-i", srcPath,
 		"-map", "0:a:0",
 		"-t", fmt.Sprintf("%d", MaxDurationSec),
+		"-af", "highpass=f=70",
 		"-ac", "1",
 		"-ar", "24000",
 		"-c:a", "pcm_s16le",
@@ -751,4 +761,77 @@ func probeWAVDurationMs(path string) int64 {
 		return int64(dataBytes) * 1000 / int64(byteRate)
 	}
 	return 0
+}
+
+// inspectWAVQualityWarning checks a standardized PCM16 WAV for elevated noise floor
+// or very low speech level that would degrade zero-shot voice cloning clarity.
+func inspectWAVQualityWarning(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) < 44 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
+		return ""
+	}
+	var sampleRate uint32
+	var channels uint16
+	var bitsPerSample uint16
+	var pcm []byte
+	for offset := 12; offset+8 <= len(raw); {
+		chunkID := string(raw[offset : offset+4])
+		chunkSize := int(binary.LittleEndian.Uint32(raw[offset+4 : offset+8]))
+		offset += 8
+		if chunkSize < 0 || offset+chunkSize > len(raw) {
+			break
+		}
+		switch chunkID {
+		case "fmt ":
+			if chunkSize >= 16 {
+				channels = binary.LittleEndian.Uint16(raw[offset+2 : offset+4])
+				sampleRate = binary.LittleEndian.Uint32(raw[offset+4 : offset+8])
+				bitsPerSample = binary.LittleEndian.Uint16(raw[offset+14 : offset+16])
+			}
+		case "data":
+			pcm = raw[offset : offset+chunkSize]
+		}
+		offset += chunkSize
+		if chunkSize%2 == 1 {
+			offset++
+		}
+	}
+	if bitsPerSample != 16 || channels == 0 || sampleRate == 0 || len(pcm) < 2*int(channels) {
+		return ""
+	}
+	totalSamples := len(pcm) / (2 * int(channels))
+	frameSamples := max(int(sampleRate)/50, 160) // ~20ms
+	if totalSamples < frameSamples*5 {
+		return ""
+	}
+	var sumSq float64
+	frameDBs := make([]float64, 0, totalSamples/frameSamples)
+	stride := 2 * int(channels)
+	for start := 0; start+frameSamples <= totalSamples; start += frameSamples {
+		var fSq float64
+		for i := 0; i < frameSamples; i++ {
+			off := (start + i) * stride
+			s := float64(int16(binary.LittleEndian.Uint16(pcm[off:off+2]))) / 32768.0
+			fSq += s * s
+		}
+		sumSq += fSq
+		rms := math.Sqrt(fSq/float64(frameSamples) + 1e-12)
+		frameDBs = append(frameDBs, 20*math.Log10(rms))
+	}
+	if len(frameDBs) < 5 {
+		return ""
+	}
+	overallRMS := math.Sqrt(sumSq/float64(len(frameDBs)*frameSamples) + 1e-12)
+	overallDB := 20 * math.Log10(overallRMS)
+	sort.Float64s(frameDBs)
+	p10 := frameDBs[len(frameDBs)/10]
+	p90 := frameDBs[(len(frameDBs)*9)/10]
+	snr := p90 - p10
+	if p90 > -50 && p10 > -50 && snr < 25 {
+		return fmt.Sprintf("参考音频底噪偏高（估算信噪比 %.0f dB）或含背景声，克隆后可能发闷发糊，建议更换安静干声", snr)
+	}
+	if overallDB > -70 && overallDB < -28 {
+		return fmt.Sprintf("参考音频整体音量偏低（%.1f dBFS），建议更换更饱满清晰的独白录音", overallDB)
+	}
+	return ""
 }

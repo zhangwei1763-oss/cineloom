@@ -13,6 +13,7 @@ export type LocalTTSVoice = {
     previewUrl: string;
     promptText?: string;
     cloudDigest?: string;
+    qualityWarning?: string;
 };
 
 export type LocalTTSVoicesResponse = {

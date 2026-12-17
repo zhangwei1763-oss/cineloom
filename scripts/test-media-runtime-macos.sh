@@ -12,6 +12,8 @@ bundled_ffmpeg="$bundle/Resources/agent-host/media-runtime/ffmpeg"
 bundled_ffprobe="$bundle/Resources/agent-host/media-runtime/ffprobe"
 [[ -x "$bundled_ffmpeg" && -x "$bundled_ffprobe" ]] || { echo "Bundled macOS media runtime is missing ffmpeg or ffprobe" >&2; exit 1; }
 
+"$bundled_ffmpeg" -nostdin -v error -f lavfi -i "sine=frequency=440:duration=1" -af "atempo=1.05,highpass=f=70,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95:level=false:latency=true" -f null -
+
 # Verify binary SHA-256 and ad-hoc code signatures match manifest.json.
 python3 - "$bundle/Resources/agent-host/media-runtime" <<'PY'
 import hashlib, json, pathlib, sys

@@ -18,7 +18,7 @@ const (
 	DefaultWidth              = 1920
 	DefaultHeight             = 1080
 	DefaultFPS                = 30
-	DefaultSampleRate         = 44100
+	DefaultSampleRate         = 48000
 	MaxWidth                  = 7680
 	MaxHeight                 = 4320
 	MinFPS                    = 1
@@ -120,21 +120,28 @@ type SourceMeta struct {
 }
 
 type Options struct {
-	Width         int                   `json:"width"`
-	Height        int                   `json:"height"`
-	FPS           int                   `json:"fps"`
-	SampleRate    int                   `json:"sampleRate"`
-	BurnSubtitles *bool                 `json:"burnSubtitles"`
-	SubtitleStyle *SubtitleStyleOptions `json:"subtitleStyle,omitempty"`
+	Width          int                   `json:"width"`
+	Height         int                   `json:"height"`
+	FPS            int                   `json:"fps"`
+	SampleRate     int                   `json:"sampleRate"`
+	BurnSubtitles  *bool                 `json:"burnSubtitles"`
+	NormalizeAudio *bool                 `json:"normalizeAudio,omitempty"`
+	SubtitleStyle  *SubtitleStyleOptions `json:"subtitleStyle,omitempty"`
 }
 
 type Output struct {
-	Width         int                   `json:"width"`
-	Height        int                   `json:"height"`
-	FPS           int                   `json:"fps"`
-	SampleRate    int                   `json:"sampleRate"`
-	BurnSubtitles bool                  `json:"burnSubtitles"`
-	SubtitleStyle *SubtitleStyleOptions `json:"subtitleStyle,omitempty"`
+	Width          int                   `json:"width"`
+	Height         int                   `json:"height"`
+	FPS            int                   `json:"fps"`
+	SampleRate     int                   `json:"sampleRate"`
+	BurnSubtitles  bool                  `json:"burnSubtitles"`
+	NormalizeAudio *bool                 `json:"normalizeAudio,omitempty"`
+	SubtitleStyle  *SubtitleStyleOptions `json:"subtitleStyle,omitempty"`
+}
+
+// ShouldNormalizeAudio defaults to true unless explicitly disabled.
+func (o Output) ShouldNormalizeAudio() bool {
+	return o.NormalizeAudio == nil || *o.NormalizeAudio
 }
 
 // Plan is the versioned semantic timeline render plan.
@@ -229,6 +236,21 @@ func (p Plan) HasMedia() bool {
 		}
 	}
 	return len(p.Audio) > 0
+}
+
+// HasActiveAudio reports whether the plan contains at least one audible clip.
+func (p Plan) HasActiveAudio() bool {
+	for _, seg := range p.Segments {
+		if seg.Kind == KindVideo && seg.HasAudio && !seg.Muted && seg.Volume > 0 {
+			return true
+		}
+	}
+	for _, clip := range p.Audio {
+		if !clip.Muted && clip.Volume > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (p Plan) VisualSourceIDs() []string {

@@ -121,7 +121,7 @@ function defaultContext(plan: CanonicalTimelinePlan): TimelineRenderContext {
         width: plan.output.width,
         height: plan.output.height,
         fps: plan.output.fps,
-        sampleRate: plan.output.sampleRate || 44100,
+        sampleRate: plan.output.sampleRate || 48000,
         burnSubtitles: plan.output.burnSubtitles !== false,
         outputName: "export.mp4",
     };
@@ -262,7 +262,7 @@ function lowerVisual(
     args.push(
         "-vf", vf,
         "-af", af,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "128k", output,
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k", output,
     );
     return {
         kind: "trim",
@@ -315,7 +315,7 @@ function lowerCrossfadeConcat(
         "-map", "[vbase]", "-map", "[abase]",
         "-t", String(plan.durationMs / 1000),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", output,
+        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output,
     );
     return {
         kind: "concat",
@@ -338,7 +338,7 @@ function lowerMix(plan: CanonicalTimelinePlan, concatOutput: string, files: Map<
         filters.push(`[${index + 1}:a]atrim=start=${(clip.sourceStartMs || 0) / 1000}:duration=${srcDuration},asetpts=PTS-STARTPTS,aresample=${cfg.sampleRate},aformat=channel_layouts=stereo${tempo},volume=${volume}${audioFadeFilter(clip)},adelay=${clip.startMs}:all=1[a${index}]`);
     });
     filters.push(`[base]${audioClips.map((_, index) => `[a${index}]`).join("")}amix=inputs=${audioClips.length + 1}:normalize=0:duration=first[a]`);
-    args.push("-filter_complex", filters.join(";"), "-map", "0:v:0", "-map", "[a]", "-t", String(durationSec), "-c:v", "copy", "-c:a", "aac", "-ar", String(cfg.sampleRate), "-ac", "2", "-movflags", "+faststart", "timeline-mixed.mp4");
+    args.push("-filter_complex", filters.join(";"), "-map", "0:v:0", "-map", "[a]", "-t", String(durationSec), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", String(cfg.sampleRate), "-ac", "2", "-movflags", "+faststart", "timeline-mixed.mp4");
     return { kind: "mix", output: "timeline-mixed.mp4", args, description: "混合配音与背景音乐" };
 }
 

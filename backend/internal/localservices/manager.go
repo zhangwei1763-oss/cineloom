@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"infinite-canvas/backend/internal/kernel"
+	"infinite-canvas/backend/internal/mediatools"
 	"infinite-canvas/backend/internal/workspace"
 )
 
@@ -460,6 +461,9 @@ func (m *Manager) startIndexTTS(ctx context.Context, cfg ServiceConfig) error {
 		"INDEXTTS_INSTANCE_NONCE="+nonce,
 		"PYTHONDONTWRITEBYTECODE=1",
 	)
+	if ffmpegBin, err := mediatools.ResolveFFmpeg(); err == nil && strings.TrimSpace(ffmpegBin) != "" {
+		env = append(env, "CINELOOM_FFMPEG_PATH="+ffmpegBin)
+	}
 
 	if pythonBin == filepath.Join(filepath.Dir(cfg.ServiceDir), "runtime", "python.exe") {
 		env = append(env, "PYTHONNOUSERSITE=1", "PYTHONHOME="+filepath.Dir(pythonBin), "PYTHONPATH="+cfg.ServiceDir)

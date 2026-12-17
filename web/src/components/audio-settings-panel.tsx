@@ -227,7 +227,7 @@ export function AudioSettingsPanel({
                         </div>
                     </SettingGroup>
                 ) : null}
-                {profile.showVolume ? (
+                {profile.showVolume && !(isLocalTTS && !cloudVoice) ? (
                     <SettingGroup title="音量" color={theme.node.muted}>
                         <div className="flex items-center gap-2">
                             <input aria-label="音量" type="range" min={0.5} max={2} step={0.05} className="min-w-0 flex-1 accent-current" value={volume} onChange={(event) => onConfigChange("audioVolume", event.target.value)} onMouseDown={(event) => event.stopPropagation()} />

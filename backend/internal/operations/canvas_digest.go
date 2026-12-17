@@ -2,6 +2,7 @@ package operations
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 )
 
@@ -183,12 +184,12 @@ func opCanvasDigest(ctx *Context, raw json.RawMessage) (any, error) {
 		"nodes":        nodes,
 	}
 	if timeline, ok := doc["timeline"].(map[string]any); ok && len(timeline) > 0 {
-		result["timeline"] = summarizeDigestTimeline(timeline)
+		result["timeline"] = summarizeDigestTimeline(timeline, rawNodes)
 	}
 	return result, nil
 }
 
-func summarizeDigestTimeline(timeline map[string]any) map[string]any {
+func summarizeDigestTimeline(timeline map[string]any, rawNodes []any) map[string]any {
 	out := map[string]any{}
 	subtitleCount := 0
 	countSubtitleClips := func(clips []any) {
@@ -230,7 +231,77 @@ func summarizeDigestTimeline(timeline map[string]any) map[string]any {
 	if dur, ok := digestInt64(timeline, "durationMs"); ok && dur > 0 {
 		out["durationMs"] = dur
 	}
+	if stale := collectStaleTimelineClipNodeIDs(timeline, rawNodes); len(stale) > 0 {
+		out["staleClipNodeIds"] = stale
+	}
 	return out
+}
+
+func collectStaleTimelineClipNodeIDs(timeline map[string]any, rawNodes []any) []string {
+	clips, ok := timeline["clips"].([]any)
+	if !ok || len(clips) == 0 || len(rawNodes) == 0 {
+		return nil
+	}
+	nodeResource := map[string]string{}
+	for _, raw := range rawNodes {
+		node, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		id := digestString(node, "id")
+		if id == "" {
+			continue
+		}
+		meta, _ := node["metadata"].(map[string]any)
+		resID := digestResourceID(digestString(meta, "storageKey"))
+		if resID == "" {
+			resID = digestResourceID(digestString(meta, "content"))
+		}
+		if resID != "" {
+			nodeResource[id] = resID
+		}
+	}
+	seen := map[string]bool{}
+	var stale []string
+	for _, rawClip := range clips {
+		clip, ok := rawClip.(map[string]any)
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(digestString(clip, "kind"), "subtitle") {
+			continue
+		}
+		nodeID := digestString(clip, "nodeId")
+		currentRes := nodeResource[nodeID]
+		if nodeID == "" || currentRes == "" || seen[nodeID] {
+			continue
+		}
+		dm, _ := clip["directMedia"].(map[string]any)
+		clipRes := digestResourceID(digestString(dm, "storageKey"))
+		if clipRes == "" {
+			clipRes = digestString(dm, "id")
+		}
+		if clipRes != "" && clipRes != currentRes {
+			seen[nodeID] = true
+			stale = append(stale, nodeID)
+		}
+	}
+	sort.Strings(stale)
+	return stale
+}
+
+func digestResourceID(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "resource:") {
+		return strings.TrimSpace(strings.TrimPrefix(trimmed, "resource:"))
+	}
+	if strings.HasPrefix(trimmed, "/api/resources/") {
+		rest := strings.TrimPrefix(trimmed, "/api/resources/")
+		if idx := strings.Index(rest, "/"); idx > 0 {
+			return strings.TrimSpace(rest[:idx])
+		}
+	}
+	return ""
 }
 
 func digestString(m map[string]any, key string) string {

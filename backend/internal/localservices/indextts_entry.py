@@ -398,22 +398,104 @@ def emotion(c, eng):
     return {}
 
 
-def align_audio(path, target):
-    import soundfile as sf
+def _ffmpeg_atempo_chain(rate: float) -> str:
+    parts = []
+    r = rate
+    while r > 2.0:
+        parts.append("atempo=2.0")
+        r /= 2.0
+    while r < 0.5:
+        parts.append("atempo=0.5")
+        r /= 0.5
+    parts.append(f"atempo={r:.6f}")
+    return ",".join(parts)
+
+
+def _resolve_ffmpeg() -> Optional[str]:
+    cand = os.environ.get("CINELOOM_FFMPEG_PATH", "").strip()
+    if cand and os.path.isfile(cand):
+        return cand
+    return shutil.which("ffmpeg")
+
+
+def _read_wav_float32(path: str):
     import numpy as np
-    y, sr = sf.read(path, dtype="float32")
+    try:
+        import soundfile as sf
+        return sf.read(path, dtype="float32")
+    except ModuleNotFoundError:
+        with wave.open(path, "rb") as wf:
+            sr = wf.getframerate()
+            ch = wf.getnchannels()
+            sw = wf.getsampwidth()
+            if sw != 2:
+                raise RuntimeError(f"Unsupported WAV sample width: {sw}")
+            raw = wf.readframes(wf.getnframes())
+        arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        if ch > 1:
+            arr = arr.reshape(-1, ch)
+        return arr, sr
+
+
+def _write_wav_pcm16(path: str, y, sr: int):
+    import numpy as np
+    try:
+        import soundfile as sf
+        sf.write(path, y, sr, subtype="PCM_16")
+    except ModuleNotFoundError:
+        ch = 1 if y.ndim == 1 else y.shape[1]
+        pcm = np.clip(np.round(y * 32767.0), -32768, 32767).astype(np.int16)
+        with wave.open(path, "wb") as wf:
+            wf.setnchannels(ch)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(pcm.tobytes())
+
+
+def align_audio(path, target):
+    import subprocess
+    import numpy as np
+
+    y, sr = _read_wav_float32(path)
     samples = round(target * sr)
     if samples < sr * .2 or not len(y):
         raise HTTPException(422, "目标时长至少为 0.2 秒")
     rate = len(y) / samples
     if rate > 2:
         raise HTTPException(422, "旁白过长，请缩短文案或提高语速")
-    if abs(rate-1) > .001:
-        import librosa
-        y = librosa.effects.time_stretch(y.T, rate=max(.7, rate)).T
+    # 2.5% 内不拉伸波形，仅靠补零或轻微裁尾对齐，避免无谓的变速失真。
+    if abs(rate - 1.0) > 0.025:
+        eff_rate = max(0.7, rate)
+        ffmpeg_bin = _resolve_ffmpeg()
+        if ffmpeg_bin:
+            stretched = path + ".stretched.wav"
+            try:
+                subprocess.run(
+                    [
+                        ffmpeg_bin, "-nostdin", "-y", "-loglevel", "error",
+                        "-i", path, "-af", _ffmpeg_atempo_chain(eff_rate),
+                        "-c:a", "pcm_s16le", stretched,
+                    ],
+                    check=True,
+                    timeout=30,
+                )
+                y, sr = _read_wav_float32(stretched)
+            finally:
+                if os.path.exists(stretched):
+                    os.remove(stretched)
+        else:
+            logging.warning("ffmpeg not found for align_audio; falling back to librosa phase vocoder")
+            import librosa
+            y = librosa.effects.time_stretch(y.T, rate=eff_rate, n_fft=1024).T
     if len(y) < samples:
-        y = np.pad(y, [(0, samples-len(y))]+[(0,0)]*(y.ndim-1))
-    sf.write(path, y[:samples], sr, subtype="PCM_16")
+        y = np.pad(y, [(0, samples - len(y))] + [(0, 0)] * (y.ndim - 1))
+    elif len(y) > samples:
+        y = y[:samples].copy()
+        fade = min(int(sr * 0.01), len(y))
+        if fade > 1:
+            ramp = np.linspace(1.0, 0.0, fade, dtype=np.float32)
+            y[-fade:] = y[-fade:] * (ramp if y.ndim == 1 else ramp[:, None])
+    _write_wav_pcm16(path, y, sr)
 
 
 def _detect_speech_language(text: str) -> str:

@@ -51,9 +51,10 @@ func TestBuildFFmpegArgsLayout(t *testing.T) {
 		"-filter_complex",
 		"concat=n=3:v=1:a=1",
 		"[vout]", "[aout]",
-		"libx264", "aac",
+		"libx264", "aac", "-b:a 192k",
 		"color=c=black:s=1920x1080:r=30",
-		"anullsrc=r=44100:cl=stereo",
+		"anullsrc=r=48000:cl=stereo",
+		"highpass=f=70,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000",
 		"render-output.mp4",
 	} {
 		if !strings.Contains(joined, want) {
@@ -81,6 +82,9 @@ func TestBuildFFmpegArgsSilentFallbackUniqueLabels(t *testing.T) {
 	joined := strings.Join(args, " ")
 	if strings.Count(joined, "-i anullsrc=") != 2 || strings.Count(joined, ",atrim=duration=1.000[a") != 2 {
 		t.Fatalf("silent labels not unique: %s", joined)
+	}
+	if strings.Contains(joined, "loudnorm=") {
+		t.Fatalf("silent plan must not apply loudnorm: %s", joined)
 	}
 }
 

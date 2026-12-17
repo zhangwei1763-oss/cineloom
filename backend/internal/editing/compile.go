@@ -28,6 +28,9 @@ func Compile(project Project, sources []SourceMeta, opts Options) (*Plan, error)
 		if opts.BurnSubtitles == nil {
 			opts.BurnSubtitles = project.Output.BurnSubtitles
 		}
+		if opts.NormalizeAudio == nil {
+			opts.NormalizeAudio = project.Output.NormalizeAudio
+		}
 		if opts.SubtitleStyle == nil {
 			opts.SubtitleStyle = project.Output.SubtitleStyle
 		}
@@ -53,12 +56,13 @@ func Compile(project Project, sources []SourceMeta, opts Options) (*Plan, error)
 	plan := &Plan{
 		Version: PlanVersion,
 		Output: Output{
-			Width:         opts.Width,
-			Height:        opts.Height,
-			FPS:           opts.FPS,
-			SampleRate:    opts.SampleRate,
-			BurnSubtitles: *opts.BurnSubtitles,
-			SubtitleStyle: normalizeSubtitleStyleOptions(opts.SubtitleStyle),
+			Width:          opts.Width,
+			Height:         opts.Height,
+			FPS:            opts.FPS,
+			SampleRate:     opts.SampleRate,
+			BurnSubtitles:  *opts.BurnSubtitles,
+			NormalizeAudio: opts.NormalizeAudio,
+			SubtitleStyle:  normalizeSubtitleStyleOptions(opts.SubtitleStyle),
 		},
 	}
 

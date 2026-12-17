@@ -188,7 +188,7 @@ describe("trim 步骤输出 seek（-ss 在 -i 之后）", () => {
         expect(mixStep.args).toContain("0:v:0");
         expect(mixStep.args).not.toContain("libx264");
         expect(mixStep.args.slice(mixStep.args.indexOf("-c:v"))).toEqual([
-            "-c:v", "copy", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-movflags", "+faststart", "timeline-mixed.mp4",
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-movflags", "+faststart", "timeline-mixed.mp4",
         ]);
     });
 });

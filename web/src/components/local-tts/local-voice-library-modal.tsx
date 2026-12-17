@@ -281,6 +281,11 @@ export function LocalVoiceLibraryModal({ open, onClose, selectedVoiceId, onSelec
                                                         <span>时长 {formatDuration(voice.durationMs)}</span>
                                                         <span>{formatSize(voice.sizeBytes)}</span>
                                                     </div>
+                                                    {voice.qualityWarning ? (
+                                                        <p className="mt-1 mb-0 text-[11px] leading-4 text-amber-500">
+                                                            {voice.qualityWarning}
+                                                        </p>
+                                                    ) : null}
                                                     <VoxPermission voice={voice} />
                                                 </>
                                             )}

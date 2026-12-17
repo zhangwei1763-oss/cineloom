@@ -187,7 +187,13 @@ func BuildFFmpegArgs(plan Plan, files map[string]string, target string, options 
 			2*len(plan.Segments)+i, rate, atempoFilterChain(speed), volume, float64(seg.DurationMs)/1000, audioFades(seg.FadeInMs, seg.FadeOutMs, seg.DurationMs), seg.StartMs, i))
 		mix += fmt.Sprintf("[extra%d]", i)
 	}
-	filters = append(filters, fmt.Sprintf("%samix=inputs=%d:duration=first:normalize=0,atrim=duration=%.3f[aout]", mix, len(plan.Audio)+1, float64(plan.DurationMs)/1000))
+	audioMix := fmt.Sprintf("%samix=inputs=%d:duration=first:normalize=0,atrim=duration=%.3f", mix, len(plan.Audio)+1, float64(plan.DurationMs)/1000)
+	if plan.HasActiveAudio() && plan.Output.ShouldNormalizeAudio() {
+		audioMix += fmt.Sprintf(",highpass=f=70,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=%d", rate)
+	} else if plan.HasActiveAudio() {
+		audioMix += ",alimiter=limit=0.95:level=false:latency=true"
+	}
+	filters = append(filters, audioMix+"[aout]")
 	if plan.Output.BurnSubtitles && len(opts.SubtitleOverlays) > 0 {
 		baseIdx := 2*len(plan.Segments) + len(plan.Audio)
 		prev := "[vbase]"
@@ -213,7 +219,7 @@ func BuildFFmpegArgs(plan Plan, files map[string]string, target string, options 
 	}
 	args = append(args, "-filter_complex", strings.Join(filters, ";"), "-map", "[vout]", "-map", "[aout]")
 	args = append(args, videoCodec...)
-	args = append(args, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-t", fmt.Sprintf("%.3f", float64(plan.DurationMs)/1000), target)
+	args = append(args, "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", fmt.Sprintf("%.3f", float64(plan.DurationMs)/1000), target)
 	return args
 }
 
