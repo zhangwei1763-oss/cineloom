@@ -90,6 +90,9 @@ func (e *Engine) getBytes(ctx context.Context, rawURL string, maxBytes int64, ti
 	if resp.TLS == nil {
 		return nil, errInsecureUpdateURL
 	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, failure(ErrFeedUnpublished, fmt.Errorf("HTTP %d", resp.StatusCode), false)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, classifyStatus(resp.StatusCode)
 	}

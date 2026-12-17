@@ -32,6 +32,22 @@ func TestEngineDisabledKeepsCurrentVersion(t *testing.T) {
 	}
 }
 
+func TestMissingFeedIsNotServerOutage(t *testing.T) {
+	pub, _, err := GenerateTestKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewTLSServer(http.NotFoundHandler())
+	defer s.Close()
+	e := NewWithOptions(Options{CurrentVersion: "v1.2.0", FeedURL: s.URL + "/desktop-update.json", PublicKey: pub, Platform: "darwin-arm64", Client: s.Client(), StagingRoot: t.TempDir()})
+	state, err := e.CheckForUpdate(context.Background())
+	if !errors.Is(err, ErrFeedUnpublished) || state.Error != ErrFeedUnpublished.Error() || state.Status != StatusError {
+		t.Fatalf("%+v %v", state, err)
+	}
+	if !errors.Is(classifyStatus(http.StatusServiceUnavailable), ErrServerBusy) {
+		t.Fatal("503 must remain a service error")
+	}
+}
 func TestCheckDownloadInstallHappyPath(t *testing.T) {
 	pub, priv, err := GenerateTestKey()
 	if err != nil {

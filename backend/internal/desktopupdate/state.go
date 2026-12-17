@@ -48,6 +48,7 @@ var (
 	ErrProxyUnavailable   = errors.New("连不上代理，请检查代理软件")
 	ErrNetworkOffline     = errors.New("连不上更新服务器，请检查网络")
 	ErrSecureConnection   = errors.New("安全连接失败，请检查代理设置")
+	ErrFeedUnpublished    = errors.New("未找到当前平台的更新清单，可能尚未发布（404）。请稍后再检查。")
 	ErrServerBusy         = errors.New("更新服务器暂时不可用")
 	ErrConnectionDropped  = errors.New("网络连接中断")
 	ErrNetworkUnstable    = errors.New("网络不稳定，已保留下载进度")

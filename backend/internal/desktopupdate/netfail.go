@@ -149,7 +149,7 @@ func (e *Engine) retry(ctx context.Context, phase string, maxStalls int, attempt
 	}
 }
 
-var networkSentinels = []error{ErrNetworkUnstable, ErrProxyUnavailable, ErrNetworkOffline, ErrSecureConnection, ErrServerBusy, ErrConnectionDropped}
+var networkSentinels = []error{ErrFeedUnpublished, ErrNetworkUnstable, ErrProxyUnavailable, ErrNetworkOffline, ErrSecureConnection, ErrServerBusy, ErrConnectionDropped}
 
 func networkSentinel(err error) error {
 	for _, sentinel := range networkSentinels {
