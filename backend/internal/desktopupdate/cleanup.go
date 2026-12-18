@@ -21,6 +21,9 @@ func (e *Engine) CleanupAfterStartup(ctx context.Context) error {
 	for {
 		err = cleanupCompletedUpdates(target, e.dataDir)
 		if err == nil {
+			e.cleanInstalledArchives()
+		}
+		if err == nil {
 			return nil
 		}
 		// The launching helper can still hold the install lock or, on Windows,

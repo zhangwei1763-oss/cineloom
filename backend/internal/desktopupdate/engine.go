@@ -96,6 +96,7 @@ type Engine struct {
 	helperWait          *helperWaiter
 	helperWorkDir       string
 	dataDir             string
+	preflight           func() error
 	removeWorkDir       func(string) error
 	waitPreparedTimeout time.Duration
 }
@@ -110,7 +111,9 @@ func New(host Host) *Engine {
 		PublicKey:      PublicKey,
 		PackageManaged: packageManagedExecutable(),
 	}
-	return NewWithOptions(opts)
+	e := NewWithOptions(opts)
+	e.preflight = e.checkInstallDirectory
+	return e
 }
 
 func NewWithOptions(opts Options) *Engine {
@@ -321,6 +324,12 @@ func (e *Engine) DownloadUpdate(ctx context.Context) (UpdateState, error) {
 		e.fail(ErrNotAvailable.Error())
 		return e.snapshot(), ErrNotAvailable
 	}
+	if e.preflight != nil {
+		if err := e.preflight(); err != nil {
+			e.fail(err.Error())
+			return e.snapshot(), err
+		}
+	}
 	delta, target, useDelta := e.candidateDelta(verified.artifact)
 	initialTotal := verified.artifact.Size
 	if useDelta {
@@ -335,6 +344,15 @@ func (e *Engine) DownloadUpdate(ctx context.Context) (UpdateState, error) {
 		state.TotalBytes = initialTotal
 		state.Error = ""
 	})
+	if cached := e.findCached(ctx, verified, delta, target, useDelta); cached != nil {
+		e.logf("verified cached update reused version=%s", cached.version)
+		e.acceptArchive(cached)
+		return e.snapshot(), nil
+	}
+	if err := ctx.Err(); err != nil {
+		e.fail("更新已取消")
+		return e.snapshot(), err
+	}
 	stageRoot, err := e.prepareStaging(verified.payload.Version)
 	if err != nil {
 		e.fail("无法准备下载目录。")
@@ -355,26 +373,8 @@ func (e *Engine) DownloadUpdate(ctx context.Context) (UpdateState, error) {
 			deltaErr = verifyDeltaAgainstTarget(ctx, deltaPath, target.Path, verified.platform, e.currentVersion, verified.payload.Version)
 		}
 		if deltaErr == nil {
-			e.mu.Lock()
-			e.staged = &stagedUpdate{
-				version:  verified.payload.Version,
-				notes:    verified.payload.Notes,
-				archive:  deltaPath,
-				platform: verified.platform,
-				artifact: deltaArtifact,
-				isDelta:  true,
-			}
-			e.mu.Unlock()
+			e.acceptArchive(&stagedUpdate{version: verified.payload.Version, notes: verified.payload.Notes, archive: deltaPath, platform: verified.platform, artifact: deltaArtifact, isDelta: true})
 			stagingAccepted = true
-			e.set(func(state *UpdateState) {
-				state.Status = StatusReady
-				state.LatestVersion = verified.payload.Version
-				state.ReleaseNotes = verified.payload.Notes
-				state.DownloadedBytes = deltaArtifact.Size
-				state.TotalBytes = deltaArtifact.Size
-				state.Reconnecting = false
-				state.Error = ""
-			})
 			return e.snapshot(), nil
 		}
 		_ = os.Remove(deltaPath)
@@ -402,25 +402,8 @@ func (e *Engine) DownloadUpdate(ctx context.Context) (UpdateState, error) {
 	}
 	// Keep the signed archive only. Extract once on the installation volume,
 	// and validate the entire layout before the running application can exit.
-	e.mu.Lock()
-	e.staged = &stagedUpdate{
-		version:  verified.payload.Version,
-		notes:    verified.payload.Notes,
-		archive:  archivePath,
-		platform: verified.platform,
-		artifact: verified.artifact,
-	}
-	e.mu.Unlock()
+	e.acceptArchive(&stagedUpdate{version: verified.payload.Version, notes: verified.payload.Notes, archive: archivePath, platform: verified.platform, artifact: verified.artifact})
 	stagingAccepted = true
-	e.set(func(state *UpdateState) {
-		state.Status = StatusReady
-		state.LatestVersion = verified.payload.Version
-		state.ReleaseNotes = verified.payload.Notes
-		state.DownloadedBytes = verified.artifact.Size
-		state.TotalBytes = verified.artifact.Size
-		state.Reconnecting = false
-		state.Error = ""
-	})
 	return e.snapshot(), nil
 }
 

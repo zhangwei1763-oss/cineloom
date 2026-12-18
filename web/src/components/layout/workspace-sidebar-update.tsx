@@ -1,3 +1,4 @@
+import { UpdateRelocation } from "@/components/layout/update-relocation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, Popover } from "antd";
 import { useReducedMotion } from "motion/react";
@@ -85,7 +86,8 @@ export function WorkspaceSidebarUpdate({ collapsed, leading }: { collapsed: bool
     const statusContent = line ? <div className={cn("app-workspace-update-status", line.tone === "paused" && "is-paused")} role="status" aria-live="polite">
         <span className="app-workspace-update-status-title">{line.title}</span>
         <span className="app-workspace-update-status-detail">{line.detail}</span>
-		{state.status === "error" ? <button type="button" className="app-workspace-update-diagnostics" onClick={() => setDiagnosticsOpen(true)}>更新失败排查</button> : null}
+		{state.status === "error" && <UpdateRelocation error={state.error} />}
+        {state.status === "error" ? <button type="button" className="app-workspace-update-diagnostics" onClick={() => setDiagnosticsOpen(true)}>更新失败排查</button> : null}
         {slow ? <span className="app-workspace-update-status-detail">{persistBusy ? "仍在等待保存完成" : "耗时较长，请保持应用开启"}</span> : null}
         {showBar ? <UpdateProgressBar state={state} percent={barPercent} reducedMotion={Boolean(reducedMotion)} paused={state.status === "error"} /> : null}
     </div> : null;

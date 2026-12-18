@@ -1,3 +1,4 @@
+import { UpdateRelocation } from "@/components/layout/update-relocation";
 import { useDesktopUpdate } from "@/hooks/use-desktop-update";
 import { getSharedDesktopUpdateController, readUpdatePreferences, saveUpdatePreferences, desktopUpdateProgressLabel } from "@/services/desktop-update";
 import { App, Button, Switch } from "antd";
@@ -86,7 +87,8 @@ export function UpdateSetting() {
     return <>
         <div className="account-setting-row">
             <div><h3>软件更新 · {state.currentVersion}</h3><p role="status">{status} {state.latestVersion}</p>
-                {state.releaseNotes && <Button type="link" onClick={() => modal.info({ title: "版本说明", content: <div style={{whiteSpace:"pre-wrap"}}>{state.releaseNotes}</div> })}>查看版本说明</Button>}
+                {state.status === "error" && <UpdateRelocation error={state.error} />}
+        {state.releaseNotes && <Button type="link" onClick={() => modal.info({ title: "版本说明", content: <div style={{whiteSpace:"pre-wrap"}}>{state.releaseNotes}</div> })}>查看版本说明</Button>}
             </div>
             <Button disabled={disabled || busy} loading={busy} onClick={() => void act()}>
                 {state.status === "ready" ? "安装并重启" : state.status === "available" ? "下载更新" : state.status === "error" ? "重试更新" : "检查更新"}
