@@ -31,7 +31,7 @@ type bridgeDefinition struct {
 }
 
 var codexBridge = bridgeDefinition{
-	"codex", "local.beeftv.codex-bridge", "BeefTV-Codex-Bridge", "codex-bridge", 18624, 7, []string{"video_review.py", "server.py", "models.py", "response.json"},
+	"codex", "local.beeftv.codex-bridge", "BeefTV-Codex-Bridge", "codex-bridge", 18624, 8, []string{"video_review.py", "server.py", "models.py", "response.json"},
 }
 var antigravityBridge = bridgeDefinition{
 	"antigravity", "local.cineloom.antigravity-bridge", "CineLoom-Antigravity-Bridge", "cineloom-antigravity-bridge", 18625, 10, []string{"acp_pool.py", "visual_review.py", "original_video.py", "server.py"},

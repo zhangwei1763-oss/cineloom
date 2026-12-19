@@ -183,6 +183,59 @@ def valid_id(value):
         r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}", value)
 
 
+def _read_codex_config_model():
+    codex_home = os.environ.get("CODEX_HOME") or os.path.join(str(Path.home()), ".codex")
+    cfg_path = os.path.join(codex_home, "config.toml")
+    try:
+        text = Path(cfg_path).read_text(encoding="utf-8", errors="ignore")
+        m = re.search(r'(?m)^\s*model\s*=\s*["\']([^"\'\r\n]+)["\']', text)
+        if m:
+            mid = m.group(1).strip()
+            if valid_id(mid):
+                return mid
+    except Exception:
+        pass
+    return ""
+
+
+def _ensure_selected_model(rows, selected_model):
+    if not selected_model:
+        return rows
+    out = [dict(r) for r in rows]
+    found = False
+    for r in out:
+        if r.get("id") == selected_model:
+            r["is_default"] = True
+            found = True
+        else:
+            r["is_default"] = False
+    if not found:
+        out.insert(0, {
+            "id": selected_model,
+            "object": "model",
+            "owned_by": "local-codex",
+            "display_name": selected_model,
+            "input_modalities": ["text", "image"],
+            "is_default": True,
+        })
+    return out
+
+
+def _read_codex_auth_api_key():
+    codex_home = os.environ.get("CODEX_HOME") or os.path.join(str(Path.home()), ".codex")
+    auth_path = os.path.join(codex_home, "auth.json")
+    try:
+        with open(auth_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            key = data.get("OPENAI_API_KEY") or data.get("openai_api_key") or ""
+            if isinstance(key, str) and key.strip():
+                return key.strip()
+    except Exception:
+        pass
+    return ""
+
+
 def gateway_models(summary, native):
     # The CLI may return its bundled picker even for an offline gateway.
     # Only use the active CLI gateway, never a URL supplied by a chat request.
@@ -192,14 +245,25 @@ def gateway_models(summary, native):
             or not (url.scheme == "https" or (url.scheme == "http" and
                     url.hostname in ("localhost", "127.0.0.1", "::1")))):
         raise RuntimeError("Unsupported Codex gateway URL")
-    req = urllib.request.Request(base.rstrip("/") + "/models", headers={"Accept": "application/json"})
-    auth = summary["settings"].get("auth") or {}
+    req = urllib.request.Request(
+        base.rstrip("/") + "/models",
+        headers={
+            "Accept": "application/json",
+            "User-Agent": "CineLoom-Codex-Bridge/1.0",
+        },
+    )
+    auth = summary.get("settings", {}).get("auth") or {}
+    auth_mode = auth.get("mode")
     env_key = None
-    if auth.get("mode") == "environmentVariable":
+    if auth_mode == "environmentVariable":
         env_key = auth.get("envKey")
         if not env_key or not os.environ.get(env_key):
             raise RuntimeError("Gateway authentication unavailable")
         req.add_unredirected_header("Authorization", "Bearer " + os.environ[env_key])
+    elif auth_mode != "none":
+        api_key = (os.environ.get("OPENAI_API_KEY") or "").strip() or _read_codex_auth_api_key()
+        if api_key:
+            req.add_unredirected_header("Authorization", "Bearer " + api_key)
     with urllib.request.build_opener(_NoRedirect()).open(req, timeout=8) as response:
         raw = response.read(2 * 1024 * 1024 + 1)
         if len(raw) > 2 * 1024 * 1024:
@@ -294,10 +358,27 @@ def provider_catalog():
                     "input_modalities": [kind for kind in ("text", "image") if kind in declared],
                 }
             if not page.get("nextCursor"):
+                selected_model = _read_codex_config_model()
                 if summary.get("settings", {}).get("type") == "customGateway":
-                    rows, env_key = gateway_models(summary, catalog)
-                    return provider, rows, env_key
-                return provider, list(catalog.values()), None
+                    try:
+                        rows, env_key = gateway_models(summary, catalog)
+                        return provider, _ensure_selected_model(rows, selected_model), env_key
+                    except Exception as exc:
+                        print(
+                            "gateway_models fallback to local Codex config/app-server catalog:",
+                            type(exc).__name__,
+                            str(exc)[:200],
+                            flush=True,
+                        )
+                        env_key = None
+                        auth = summary.get("settings", {}).get("auth") or {}
+                        if auth.get("mode") == "environmentVariable" and auth.get("envKey") and os.environ.get(auth["envKey"]):
+                            env_key = auth["envKey"]
+                        fallback_rows = _ensure_selected_model(list(catalog.values()), selected_model)
+                        if fallback_rows:
+                            return provider, fallback_rows, env_key
+                        raise
+                return provider, _ensure_selected_model(list(catalog.values()), selected_model), None
             if page["nextCursor"] in cursors or len(cursors) >= 99:
                 raise RuntimeError("Invalid Codex model pagination")
             cursors.add(page["nextCursor"])

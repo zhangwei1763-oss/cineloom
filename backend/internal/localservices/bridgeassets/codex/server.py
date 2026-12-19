@@ -170,7 +170,7 @@ class H(BaseHTTPRequestHandler):
                 {
                     'ok': True,
                     'service': 'codex-bridge',
-                    'bridgeVersion': 7,
+                    'bridgeVersion': 8,
                     'port': PORT,
                     'codexAvailable': bool(resolve_codex()),
                 },

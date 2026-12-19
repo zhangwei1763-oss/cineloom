@@ -1,4 +1,5 @@
-CineLoom v1.3.2 · Windows Codex 自动更新兼容、Muse2API 端口自愈与首页会员入口
-修复 Windows 端 Codex 更新后旧版本路径失效导致本机模型桥报错的问题，支持动态发现最新 Codex CLI 路径与平滑重启升级。
-修复 Muse2API 启动时浏览器调试端口（19220）被占用导致无法启动的问题，支持自动扫描并切换空闲端口。
+CineLoom v1.4.0 · 本机 Codex 第三方中转站兼容、Windows 自动更新与 Muse2API 端口自愈
+修复本机 Codex 配置第三方中转站（如极影等）时因 /models 返回网页或缺少鉴权导致一键接入和对话报 502 的问题，改为优先读取本机 Codex config.toml 当前选中的模型并在网关查询失败时自动降级。
+支持 Windows 端 Codex 更新后自动发现最新有效路径并平滑重启本机桥（v8）。
+支持 Muse2API 浏览器调试端口（19220）被占用时自动切换空闲端口。
 软件首页新增「订阅会员请点击链接」快捷入口（https://pawpair.fun/）。

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.4.0
+
+- 修复本机 Codex 配置第三方中转站（如极影等）时，因查询 `/models` 返回 HTML 网页或缺少 `~/.codex/auth.json` 鉴权导致一键接入失败和对话报 502 的问题：Codex Bridge（v8）直接读取 `~/.codex/config.toml` 当前选中的模型并设为默认，网关 `/models` 异常时自动降级回退至本机 Codex 模型目录，不再阻断对话。
+- 完整包含 Windows Codex 更新路径动态兼容、Muse2API CDP 端口冲突自动切换与首页会员入口。
+
 ## v1.3.2
 
 - 补齐应用内更新日志记录，发布包含 Windows Codex 更新路径动态兼容、Muse2API CDP 端口冲突自动切换与首页会员入口的正式版。
