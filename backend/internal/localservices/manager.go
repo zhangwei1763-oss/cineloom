@@ -321,6 +321,11 @@ func (m *Manager) startMuse(ctx context.Context, cfg ServiceConfig) error {
 		m.setSlotError(ServiceMuse, StateUnconfigured, err.Error())
 		return err
 	}
+	if updated, oldVer, newVer, syncErr := syncBundledMuseSource(cfg.ServiceDir); syncErr != nil {
+		log.Printf("[localservices] muse2api 代码同步跳过（保留现有版本）: %v", syncErr)
+	} else if updated {
+		log.Printf("[localservices] 已自动将 Muse2API 代码从 %s 同步更新至 %s（已保留账号数据与虚拟环境）", oldVer, newVer)
+	}
 	pythonBin := cfg.PythonPath
 	if pythonBin == "" {
 		pythonBin = detectVenvPython(cfg.ServiceDir)

@@ -1,5 +1,6 @@
 /** 应用内展示用的中文摘要。 */
 export const appChangelogZh: { version: string; changes: string[] }[] = [
+    { version: "v1.4.2", changes: ["新增 Muse2API 安全自动同步：在线自动更新后启动 Muse2API 时自动将旧版无感升级至 v1.6.17（保留原有账号与 Python 虚拟环境），无需重新下载完整绿色包。", "若误点上游更新导致角色感知生视频接口缺失，下次启动时自动修复恢复。"] },
     { version: "v1.4.1", changes: ["内置 Muse2API 升级至 v1.6.17，适配 Muse Video 2 / Muse Image 2（4–30 秒视频、6 种画幅、24h 滚动额度冷却与任务内无缝换号、One-Tap 免密保活），并保留角色感知生视频接口。", "修复 Muse2API「打开完整后台」未自动带入密钥的问题，点击即免登直达当前账号池。", "新增 Windows 系统代理自动读取与统一透传，修复 Muse 网页与通信线路不一致导致的 Still sending 错误。", "优化画布额度报错提示，明确显示 Muse 近 7 天或 24 小时视频额度上限及恢复时间。"] },
     { version: "v1.4.0", changes: ["修复本机 Codex 配置第三方中转站时因 /models 返回网页或缺少鉴权导致一键接入与对话报 502 的问题，直接读取本机 Codex config.toml 当前选中模型并在网关查询失败时自动降级。", "Codex Bridge 升级至 v8，支持 Windows 端 Codex 更新后自动发现最新路径并平滑重启升级。", "Muse2API 浏览器调试端口被占用时自动切换空闲端口；首页右上角新增会员订阅快捷入口。"] },
     { version: "v1.3.2", changes: ["修复 Windows 端 Codex 更新后旧版本路径失效的问题：Codex Bridge 自动动态发现最新有效 Codex CLI 路径并支持平滑重启升级。", "修复 Muse2API 启动时浏览器调试端口（19220）被占用导致启动失败的问题，冲突时自动切换空闲端口。", "软件首页右上角新增「订阅会员请点击链接」外链入口（https://pawpair.fun/）。"] },

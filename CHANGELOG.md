@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.4.2
+
+- 新增 Muse2API 源码内嵌安全自动同步（`muse_sync.go`）：桌面端在线自动更新升级后，启动 Muse2API 时自动将本地旧版代码无感更新至内置 `v1.6.17`（并自愈 `/v1/videos/role-aware` 兼容接口），严格跳过并保留用户的 `data/` 账号数据与 `.venv/` 虚拟环境，无需重新下载完整绿色包。
+
 ## v1.4.1
 
 - 内置 Muse2API 升级至 `v1.6.17`（并完整保留 CineLoom 专用的 `POST /v1/videos/role-aware` 接口）：适配 Muse Video 2 / Muse Image 2，画布 `muse-video` 时长放开至 4–30 秒并支持 6 种画幅（含 `21:9`）；支持 24h 滚动额度追踪、视频通道独立冷却、任务内无缝换号及 One-Tap 30/90 天免密保活。
