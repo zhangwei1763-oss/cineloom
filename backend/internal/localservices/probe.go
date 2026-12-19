@@ -260,7 +260,7 @@ func museVideoCapabilityConfig() map[string]any {
 			"duration":          map[string]any{"selection": "range", "min": 4, "max": 30, "step": 1, "default": 6},
 			"ratios":            []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
 			"defaultRatio":      "16:9",
-			"resolutions":       []string{"480p", "720p", "1080p"},
+			"resolutions":       []string{"720p"},
 			"defaultResolution": "720p",
 			"generateAudio":     map[string]any{"supported": true, "default": true},
 			"watermark":         map[string]any{"supported": false, "default": false},
@@ -294,9 +294,8 @@ func (m *Manager) ensureMuseChannel(port int, key string) {
 						if !ok || fmt.Sprint(profile["model"]) != "muse-video" {
 							continue
 						}
-						if _, hasCap := profile["capabilityConfig"]; !hasCap {
-							profile["capabilityConfig"] = museVideoCapabilityConfig()
-						}
+						// Always keep muse-standalone's muse-video capability aligned with Muse Video 2 (4-30s, 720p, 6 ratios).
+						profile["capabilityConfig"] = museVideoCapabilityConfig()
 					}
 				}
 				return "", nil

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.0
+
+- 画布 Muse 视频（`muse-video`）能力全面对齐 Muse Video 2：分辨率收紧为原生 `720p`（避免误选 `1080p` 触发云端 VM 放大导致抓不到视频卡片），并在启动 Muse2API 时自动同步刷新已有工作区的渠道配置，使老用户自动解锁 4–30 秒长视频滑块与 6 种画幅（含 `21:9`）。
+- 汇总整合 v1.4.x 全部稳定性增强：Muse2API v1.6.17 无感自动同步、7 天/24h 视频额度自动冷却换号、打开完整后台免登直达、Windows 系统代理透传、Codex 更新兼容、Windows 进程树清理与残留无头浏览器端口回收。
+
 ## v1.4.3
 
 - 修复 Windows 停止或重启 Muse2API 时遗留孤儿无头 Chromium 的问题：`process_windows.go` 改为按进程树（`taskkill /T /F`）清理子进程；`cdp_reclaim.go` 在启动前自动优雅关闭残留的 `HeadlessChrome` 并原地复用原 CDP 端口；非无头冲突兜底切换端口时按 `cdp-<port>` 隔离浏览器配置目录。
