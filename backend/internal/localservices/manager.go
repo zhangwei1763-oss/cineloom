@@ -331,9 +331,20 @@ func (m *Manager) startMuse(ctx context.Context, cfg ServiceConfig) error {
 		return err
 	}
 	if cfg.CDPPort > 0 && tcpPortInUse(cfg.CDPPort) {
-		err := fmt.Errorf("浏览器调试端口 %d 已被占用，请先关闭旧的独立浏览器进程或调整 CDP 端口", cfg.CDPPort)
-		m.setSlotError(ServiceMuse, StatePortConflict, err.Error())
-		return err
+		oldPort := cfg.CDPPort
+		nextPort := pickFreeLoopbackPort(oldPort)
+		if nextPort <= 0 {
+			err := fmt.Errorf("浏览器调试端口 %d 已被占用，且未能找到可用替代端口", oldPort)
+			m.setSlotError(ServiceMuse, StatePortConflict, err.Error())
+			return err
+		}
+		cfg.CDPPort = nextPort
+		m.mu.Lock()
+		m.cfg.Muse.CDPPort = nextPort
+		updatedCfg := m.cfg
+		m.mu.Unlock()
+		_ = saveConfig(m.dataDir, updatedCfg)
+		log.Printf("[localservices] muse2api CDP 端口 %d 已被占用，已自动切换至空闲端口 %d", oldPort, nextPort)
 	}
 
 	scriptPath, err := m.writeEntryScript("muse_entry.py", museEntryScript)

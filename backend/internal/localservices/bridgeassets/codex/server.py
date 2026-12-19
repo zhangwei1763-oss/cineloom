@@ -2,7 +2,7 @@
 import base64, hmac, json, os, re, secrets, signal, subprocess, tempfile, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from models import model_catalog, provider_catalog, CODEX
+from models import model_catalog, provider_catalog, resolve_codex
 
 PORT = 18624
 MAX_REQUEST_BYTES = 32 * 1024 * 1024
@@ -165,7 +165,16 @@ class H(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(401, {'error': 'unauthorized'})
         if self.path == '/health':
-            return self.reply(200, {'ok': True, 'service': 'codex-bridge', 'bridgeVersion': 6, 'port': PORT})
+            return self.reply(
+                200,
+                {
+                    'ok': True,
+                    'service': 'codex-bridge',
+                    'bridgeVersion': 7,
+                    'port': PORT,
+                    'codexAvailable': bool(resolve_codex()),
+                },
+            )
         if self.path != '/v1/models':
             return self.reply(404, {})
         try:
@@ -182,6 +191,10 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return self.reply(401, {'error': 'unauthorized'})
+        if self.path == '/shutdown':
+            self.reply(200, {'ok': True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
         if self.path == '/v1/native-video-review':
             import video_review
             return video_review.handle(self)
@@ -223,8 +236,11 @@ class H(BaseHTTPRequestHandler):
                 {'messages': cleaned_messages, 'tools': tools, 'tool_choice': d.get('tool_choice')},
                 ensure_ascii=False,
             )
+            codex_bin = resolve_codex()
+            if not codex_bin:
+                raise RuntimeError('Codex CLI executable not found')
             cmd = [
-                CODEX,
+                codex_bin,
                 'exec',
                 # Keep the stock bridge isolated. Custom providers need the
                 # CLI's own configuration, not copied credentials.

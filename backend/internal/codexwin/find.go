@@ -24,7 +24,13 @@ var store struct {
 func packageRoot() string {
 	store.Lock()
 	defer store.Unlock()
-	if time.Now().After(store.until) {
+	stale := false
+	if store.root != "" {
+		if _, err := os.Stat(store.root); err != nil {
+			stale = true
+		}
+	}
+	if stale || time.Now().After(store.until) {
 		store.root = queryStore()
 		store.until = time.Now().Add(15 * time.Second)
 	}

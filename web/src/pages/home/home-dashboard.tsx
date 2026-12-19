@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { ArrowRight, BookOpen, Plus, X } from "lucide-react";
+import { ArrowRight, BookOpen, ExternalLink, Plus, X } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { isEmbeddedRuntime } from "@/lib/embedded-runtime";
 import type { CanvasLibrarySummary } from "@/services/api/workspace-data";
@@ -15,19 +15,38 @@ export function HomeDashboard({ projects, loading }: { projects: CanvasLibrarySu
     const navigate = useNavigate();
     const guide = useRef<HTMLDialogElement>(null);
     const guideUrl = "./使用说明.html";
+    const membershipUrl = "https://pawpair.fun/";
+    const openExternalUrl = (event: React.MouseEvent<HTMLAnchorElement>, url: string) => {
+        if (window.runtime?.BrowserOpenURL) {
+            event.preventDefault();
+            window.runtime.BrowserOpenURL(url);
+        }
+    };
     return (
         <main className="beeftv-home" aria-label="CineLoom 首页">
             <section className="beeftv-home-hero" aria-label="新建画布">
                 <span className="beeftv-home-dot-base" aria-hidden />
                 <span className="beeftv-home-dot-flow" aria-hidden />
                 <span className="beeftv-home-dot-flow beeftv-home-dot-flow-delay" aria-hidden />
-                <a className="cineloom-guide-link" href={guideUrl} onClick={(event) => {
-                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !guide.current?.showModal) return;
-                    event.preventDefault();
-                    guide.current.showModal();
-                }}>
-                    <BookOpen size={16} /> 使用说明
-                </a>
+                <div className="cineloom-hero-links">
+                    <a
+                        className="cineloom-guide-link cineloom-membership-link"
+                        href={membershipUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={membershipUrl}
+                        onClick={(event) => openExternalUrl(event, membershipUrl)}
+                    >
+                        <ExternalLink size={15} /> 订阅会员请点击链接
+                    </a>
+                    <a className="cineloom-guide-link" href={guideUrl} onClick={(event) => {
+                        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !guide.current?.showModal) return;
+                        event.preventDefault();
+                        guide.current.showModal();
+                    }}>
+                        <BookOpen size={16} /> 使用说明
+                    </a>
+                </div>
                 <button type="button" className="beeftv-home-create" onClick={() => navigate("/canvas?mode=new")}>
                     <span className="beeftv-home-create-icon"><Plus /></span>
                     <span className="beeftv-home-create-title">新建画布创作</span>

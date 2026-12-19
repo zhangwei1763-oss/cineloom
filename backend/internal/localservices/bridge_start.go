@@ -31,7 +31,7 @@ type bridgeDefinition struct {
 }
 
 var codexBridge = bridgeDefinition{
-	"codex", "local.beeftv.codex-bridge", "BeefTV-Codex-Bridge", "codex-bridge", 18624, 6, []string{"video_review.py", "server.py", "models.py", "response.json"},
+	"codex", "local.beeftv.codex-bridge", "BeefTV-Codex-Bridge", "codex-bridge", 18624, 7, []string{"video_review.py", "server.py", "models.py", "response.json"},
 }
 var antigravityBridge = bridgeDefinition{
 	"antigravity", "local.cineloom.antigravity-bridge", "CineLoom-Antigravity-Bridge", "cineloom-antigravity-bridge", 18625, 10, []string{"acp_pool.py", "visual_review.py", "original_video.py", "server.py"},
@@ -87,12 +87,51 @@ func (b bridgeDefinition) ready(ctx context.Context, dir string) bool {
 	}
 	defer res.Body.Close()
 	var status struct {
-		OK            bool
-		Service       string
-		BridgeVersion int
+		OK             bool
+		Service        string
+		BridgeVersion  int
+		CodexAvailable *bool
 	}
-	return res.StatusCode == http.StatusOK && json.NewDecoder(http.MaxBytesReader(nil, res.Body, 4096)).Decode(&status) == nil &&
-		status.OK && status.Service == b.serviceName && status.BridgeVersion >= b.version
+	if res.StatusCode != http.StatusOK || json.NewDecoder(http.MaxBytesReader(nil, res.Body, 4096)).Decode(&status) != nil {
+		return false
+	}
+	if !status.OK || status.Service != b.serviceName || status.BridgeVersion < b.version {
+		return false
+	}
+	if b.id == "codex" && status.CodexAvailable != nil && !*status.CodexAvailable {
+		return false
+	}
+	return true
+}
+
+func (b bridgeDefinition) requestShutdown(ctx context.Context, dir string) bool {
+	key, err := bridgeKey(dir)
+	if err != nil {
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(b.baseURL(), "/v1")+"/shutdown", nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	res, err := bridgeClient(1500 * time.Millisecond).Do(req)
+	if err != nil {
+		return false
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return false
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		conn, dialErr := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(b.port)), 200*time.Millisecond)
+		if dialErr != nil {
+			return true
+		}
+		_ = conn.Close()
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false
 }
 
 func executable(paths ...string) string {
@@ -343,9 +382,12 @@ func (b bridgeDefinition) ensureWindows(ctx context.Context, home, dir string) e
 		legacy := b
 		legacy.version = 0
 		if legacy.ready(ctx, dir) {
-			return kernel.BadAuthRequest("检测到旧版本 " + b.id + " 桥仍在运行，请重启 Windows 后重新接入以加载新模型目录")
+			if !b.requestShutdown(ctx, dir) {
+				return kernel.BadAuthRequest("检测到旧版本 " + b.id + " 桥仍在运行，请重启 Windows 后重新接入以加载新模型目录")
+			}
+		} else {
+			return kernel.BadAuthRequest("本机桥端口已被其他服务占用，未修改或结束该服务")
 		}
-		return kernel.BadAuthRequest("本机桥端口已被其他服务占用，未修改或结束该服务")
 	}
 
 	if err := os.MkdirAll(dir, 0o700); err != nil {

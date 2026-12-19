@@ -423,6 +423,31 @@ func tcpPortInUse(port int) bool {
 	return true
 }
 
+// pickFreeLoopbackPort finds an available TCP port on 127.0.0.1, scanning upward
+// from preferred+1 first and falling back to an OS-assigned ephemeral port.
+func pickFreeLoopbackPort(preferred int) int {
+	start := preferred + 1
+	if start < 1024 {
+		start = DefaultMuseCDPPort + 1
+	}
+	for p := start; p <= start+60 && p <= 65535; p++ {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
+		if err == nil {
+			_ = ln.Close()
+			return p
+		}
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0
+	}
+	defer ln.Close()
+	if addr, ok := ln.Addr().(*net.TCPAddr); ok {
+		return addr.Port
+	}
+	return 0
+}
+
 func sameDirPath(a, b string) bool {
 	a = strings.TrimSpace(a)
 	b = strings.TrimSpace(b)

@@ -1,14 +1,176 @@
 """Discover CLI models, constrained to inputs this bridge can transport."""
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
 import threading
+import time
 import urllib.parse
 import urllib.request
 
-CODEX = os.environ.get("BEEFTV_CODEX_BIN") or shutil.which("codex")
+_STORE_CACHE = {"root": "", "until": 0.0}
+_STORE_LOCK = threading.Lock()
+
+
+def _is_regular_file(path):
+    if not path:
+        return False
+    try:
+        p = Path(path)
+        return p.is_absolute() and p.is_file() and p.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _is_windows_versioned_codex(path):
+    norm = os.path.normcase(os.path.normpath(str(path)))
+    return (
+        os.path.normcase(os.path.join("openai", "codex", "bin")) in norm
+        or os.path.normcase(os.path.join("windowsapps", "openai.codex")) in norm
+    )
+
+
+def _query_windows_store_root():
+    with _STORE_LOCK:
+        now = time.monotonic()
+        cached = _STORE_CACHE["root"]
+        if now < _STORE_CACHE["until"] and (not cached or os.path.isdir(cached)):
+            return cached
+        root = ""
+        sys_root = os.environ.get("SystemRoot") or ""
+        ps = os.path.join(sys_root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") if sys_root else ""
+        if ps and os.path.isfile(ps):
+            try:
+                out = subprocess.check_output(
+                    [
+                        ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+                        "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); "
+                        "Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1 -ExpandProperty InstallLocation",
+                    ],
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=4,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                root = out.strip()
+            except Exception:
+                root = ""
+        _STORE_CACHE["root"] = root
+        _STORE_CACHE["until"] = time.monotonic() + 15.0
+        return root
+
+
+def _find_codex_windows(home, roaming, local, which_path, store_root_fn=_query_windows_store_root):
+    if local and os.path.isabs(local):
+        bin_root = os.path.join(local, "OpenAI", "Codex", "bin")
+        latest = ""
+        latest_mtime = -1.0
+        try:
+            with os.scandir(bin_root) as it:
+                for entry in it:
+                    if not entry.is_dir():
+                        continue
+                    candidate = os.path.join(entry.path, "codex.exe")
+                    try:
+                        st = os.lstat(candidate)
+                        if os.path.isfile(candidate) and st.st_size > 0 and st.st_mtime > latest_mtime:
+                            latest, latest_mtime = candidate, st.st_mtime
+                    except OSError:
+                        continue
+        except OSError:
+            pass
+        if latest:
+            return latest
+        direct = os.path.join(bin_root, "codex.exe")
+        if _is_regular_file(direct):
+            return direct
+
+    if which_path and _is_regular_file(which_path):
+        parent = os.path.dirname(which_path)
+        if (
+            os.path.basename(parent).lower() != "windowsapps"
+            and not _is_regular_file(os.path.join(parent, "resources", "app.asar"))
+        ):
+            return which_path
+
+    dirs = []
+    if roaming:
+        dirs.append(os.path.join(roaming, "npm"))
+    if home:
+        dirs.extend([
+            os.path.join(home, ".local", "bin"),
+            os.path.join(home, "scoop", "shims"),
+            os.path.join(home, ".bun", "bin"),
+            os.path.join(home, ".npm-global", "bin"),
+        ])
+    for d in dirs:
+        for name in ("codex.exe", "codex.cmd", "codex.bat"):
+            candidate = os.path.join(d, name)
+            if _is_regular_file(candidate):
+                return candidate
+
+    def check_desktop_dir(d):
+        if not d or not os.path.isabs(d):
+            return ""
+        for rel in (os.path.join("resources", "codex.exe"), os.path.join("resources", "bin", "codex.exe")):
+            candidate = os.path.join(d, rel)
+            if _is_regular_file(candidate):
+                return candidate
+        return ""
+
+    if local:
+        found = check_desktop_dir(os.path.join(local, "Programs", "Codex"))
+        if found:
+            return found
+
+    store_root = store_root_fn()
+    if store_root and os.path.isabs(store_root):
+        found = check_desktop_dir(os.path.join(store_root, "app")) or check_desktop_dir(store_root)
+        if found:
+            return found
+    return ""
+
+
+def resolve_codex():
+    """Resolve the active Codex CLI path dynamically so Codex updates never break a running bridge."""
+    env_bin = (os.environ.get("BEEFTV_CODEX_BIN") or "").strip()
+    if os.name == "nt":
+        if env_bin and _is_regular_file(env_bin) and not _is_windows_versioned_codex(env_bin):
+            return env_bin
+        found = _find_codex_windows(
+            str(Path.home()),
+            os.environ.get("APPDATA") or "",
+            os.environ.get("LOCALAPPDATA") or "",
+            shutil.which("codex") or "",
+        )
+        if found:
+            return found
+        if env_bin and _is_regular_file(env_bin):
+            return env_bin
+        return ""
+
+    if env_bin and _is_regular_file(env_bin):
+        return env_bin
+    which_bin = shutil.which("codex")
+    if which_bin and _is_regular_file(which_bin):
+        return which_bin
+    home = str(Path.home())
+    for candidate in (
+        os.path.join(home, ".local", "bin", "codex"),
+        "/opt/homebrew/bin/codex",
+        "/usr/local/bin/codex",
+        "/Applications/Codex.app/Contents/Resources/codex",
+        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+    ):
+        if _is_regular_file(candidate):
+            return candidate
+    return ""
+
+
+CODEX = resolve_codex()
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -19,34 +181,6 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def valid_id(value):
     return isinstance(value, str) and "::" not in value and re.fullmatch(
         r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}", value)
-
-
-def desktop_api_key(summary):
-    """Only honor the active, user-configured HTTPS endpoint, never workspace overrides."""
-    from pathlib import Path
-    try:
-        import tomllib
-    except ImportError:  # Python 3.10: preserve unauthenticated catalog discovery.
-        return None
-    base = summary.get("baseUrl") or ""
-    provider = summary.get("id")
-    if not provider or not base.startswith("https://"):
-        return None
-    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    if not home.is_absolute():
-        return None
-    try:
-        config = tomllib.loads((home / "config.toml").read_text("utf-8-sig"))
-        active = config.get("model_providers", {}).get(provider, {})
-        if (config.get("model_provider") != provider
-                or active.get("requires_openai_auth") is not True
-                or active.get("base_url", "").rstrip("/") != base.rstrip("/")):
-            return None
-        auth = json.loads((home / "auth.json").read_text("utf-8-sig"))
-    except (OSError, ValueError, AttributeError):
-        return None
-    key = auth.get("OPENAI_API_KEY") if isinstance(auth, dict) else None
-    return key if isinstance(key, str) and key.strip() else None
 
 
 def gateway_models(summary, native):
@@ -66,10 +200,6 @@ def gateway_models(summary, native):
         if not env_key or not os.environ.get(env_key):
             raise RuntimeError("Gateway authentication unavailable")
         req.add_unredirected_header("Authorization", "Bearer " + os.environ[env_key])
-    elif auth.get("mode") == "externallyConfigured" and os.name == "nt":
-        key = desktop_api_key(summary)
-        if key:
-            req.add_unredirected_header("Authorization", "Bearer " + key)
     with urllib.request.build_opener(_NoRedirect()).open(req, timeout=8) as response:
         raw = response.read(2 * 1024 * 1024 + 1)
         if len(raw) > 2 * 1024 * 1024:
@@ -96,8 +226,11 @@ def gateway_models(summary, native):
 
 
 def provider_catalog():
+    codex_bin = resolve_codex()
+    if not codex_bin:
+        raise RuntimeError("Codex CLI executable not found")
     process = subprocess.Popen(
-        [CODEX, "app-server"], stdin=subprocess.PIPE,
+        [codex_bin, "app-server"], stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
