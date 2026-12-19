@@ -16,7 +16,14 @@ class CDPError(RuntimeError):
 
 class CDP:
     def __init__(self, ws_url: str, timeout: float = 90.0, max_size: int = 256 << 20):
-        self.ws = websocket.create_connection(ws_url, timeout=timeout, max_size=max_size)
+        # Local loopback CDP websocket must never be routed through system/env HTTP proxies.
+        self.ws = websocket.create_connection(
+            ws_url,
+            timeout=timeout,
+            max_size=max_size,
+            http_proxy_host="",
+            http_proxy_port=0,
+        )
         self.timeout = timeout
         self._id = 0
         self._lock = threading.Lock()
@@ -69,5 +76,9 @@ class CDP:
                 pass
 
 
+_LOCAL_HTTP = requests.Session()
+_LOCAL_HTTP.trust_env = False
+
+
 def http_json(url: str, timeout: float = 5.0):
-    return requests.get(url, timeout=timeout).json()
+    return _LOCAL_HTTP.get(url, timeout=timeout).json()

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.3
+
+- 修复 Windows 停止或重启 Muse2API 时遗留孤儿无头 Chromium 的问题：`process_windows.go` 改为按进程树（`taskkill /T /F`）清理子进程；`cdp_reclaim.go` 在启动前自动优雅关闭残留的 `HeadlessChrome` 并原地复用原 CDP 端口；非无头冲突兜底切换端口时按 `cdp-<port>` 隔离浏览器配置目录。
+- 修复 Windows 系统代理误拦截 `127.0.0.1` CDP 调试接口导致 `Chromium 启动失败 (ConnectTimeoutError)` 的问题：`cdp.py` 强制 `trust_env = False` 与 WebSocket 绕过代理。
+- 修复 Muse 账号返回「近 7 天视频生成额度已达上限」时未触发额度冷却与换号的问题：`engine.py` 补全 `近 7 天 / 7 天 / 本周 / weekly` 与 `已达上限` 识别，触发后立即进入视频通道冷却并在任务内自动切换池中其他健康账号，后续重生成不再重复派发给已耗尽账号。
+
 ## v1.4.2
 
 - 新增 Muse2API 源码内嵌安全自动同步（`muse_sync.go`）：桌面端在线自动更新升级后，启动 Muse2API 时自动将本地旧版代码无感更新至内置 `v1.6.17`（并自愈 `/v1/videos/role-aware` 兼容接口），严格跳过并保留用户的 `data/` 账号数据与 `.venv/` 虚拟环境，无需重新下载完整绿色包。

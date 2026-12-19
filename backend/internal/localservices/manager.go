@@ -336,20 +336,26 @@ func (m *Manager) startMuse(ctx context.Context, cfg ServiceConfig) error {
 		return err
 	}
 	if cfg.CDPPort > 0 && tcpPortInUse(cfg.CDPPort) {
-		oldPort := cfg.CDPPort
-		nextPort := pickFreeLoopbackPort(oldPort)
-		if nextPort <= 0 {
-			err := fmt.Errorf("浏览器调试端口 %d 已被占用，且未能找到可用替代端口", oldPort)
-			m.setSlotError(ServiceMuse, StatePortConflict, err.Error())
-			return err
+		// First try to gracefully close an orphaned HeadlessChrome left behind by a
+		// previous crash/upgrade so we reuse the original CDP port instead of leaking browsers.
+		if tryCloseHeadlessCDP(ctx, cfg.CDPPort) {
+			log.Printf("[localservices] 已清理占用端口 %d 的残留无头浏览器进程，继续复用该端口", cfg.CDPPort)
+		} else {
+			oldPort := cfg.CDPPort
+			nextPort := pickFreeLoopbackPort(oldPort)
+			if nextPort <= 0 {
+				err := fmt.Errorf("浏览器调试端口 %d 已被占用，且未能找到可用替代端口", oldPort)
+				m.setSlotError(ServiceMuse, StatePortConflict, err.Error())
+				return err
+			}
+			cfg.CDPPort = nextPort
+			m.mu.Lock()
+			m.cfg.Muse.CDPPort = nextPort
+			updatedCfg := m.cfg
+			m.mu.Unlock()
+			_ = saveConfig(m.dataDir, updatedCfg)
+			log.Printf("[localservices] muse2api CDP 端口 %d 已被占用，已自动切换至空闲端口 %d", oldPort, nextPort)
 		}
-		cfg.CDPPort = nextPort
-		m.mu.Lock()
-		m.cfg.Muse.CDPPort = nextPort
-		updatedCfg := m.cfg
-		m.mu.Unlock()
-		_ = saveConfig(m.dataDir, updatedCfg)
-		log.Printf("[localservices] muse2api CDP 端口 %d 已被占用，已自动切换至空闲端口 %d", oldPort, nextPort)
 	}
 
 	scriptPath, err := m.writeEntryScript("muse_entry.py", museEntryScript)
@@ -361,7 +367,10 @@ func (m *Manager) startMuse(ctx context.Context, cfg ServiceConfig) error {
 	if profileRoot == "" {
 		profileRoot = filepath.Join(m.dataDir, "local-services", "muse-browser")
 	}
-	_ = os.MkdirAll(profileRoot, 0o700)
+	// Isolate Chromium --user-data-dir per CDP port so an orphaned browser holding
+	// a previous port's profile lock never causes the new Chromium instance to exit.
+	effectiveProfileRoot := filepath.Join(profileRoot, fmt.Sprintf("cdp-%d", cfg.CDPPort))
+	_ = os.MkdirAll(effectiveProfileRoot, 0o700)
 
 	nonce := generateNonce()
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", cfg.Port)
@@ -371,7 +380,7 @@ func (m *Manager) startMuse(ctx context.Context, cfg ServiceConfig) error {
 		"MUSE2API_PORT="+strconv.Itoa(cfg.Port),
 		"MUSE2API_CDP_PORT="+strconv.Itoa(cfg.CDPPort),
 		"MUSE2API_PUBLIC_BASE="+baseURL,
-		"MUSE2API_PROFILE_ROOT="+profileRoot,
+		"MUSE2API_PROFILE_ROOT="+effectiveProfileRoot,
 		"MUSE2API_KEY="+key,
 		"MUSE2API_BUSY_RETRIES=2",
 		"MUSE2API_VIDEO_HEDGE=0",

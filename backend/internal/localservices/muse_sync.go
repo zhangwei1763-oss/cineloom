@@ -80,6 +80,18 @@ func installedMuseNeedsSync(serviceDir, bundledVer string) (bool, string) {
 			return true, installedVer
 		}
 	}
+	// Self-heal if cdp.py lacks loopback proxy bypass (trust_env = False).
+	if cdpBytes, err := os.ReadFile(filepath.Join(serviceDir, "cdp.py")); err == nil {
+		if !strings.Contains(string(cdpBytes), "trust_env = False") {
+			return true, installedVer
+		}
+	}
+	// Self-heal if engine.py lacks 7-day video quota exhaustion recognition ("已?达到?上限").
+	if engBytes, err := os.ReadFile(filepath.Join(serviceDir, "engine.py")); err == nil {
+		if !strings.Contains(string(engBytes), "已?达到?上限") {
+			return true, installedVer
+		}
+	}
 	return false, installedVer
 }
 
