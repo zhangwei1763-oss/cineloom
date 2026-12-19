@@ -1,5 +1,6 @@
 /** 应用内展示用的中文摘要。 */
 export const appChangelogZh: { version: string; changes: string[] }[] = [
+    { version: "v1.4.1", changes: ["内置 Muse2API 升级至 v1.6.17，适配 Muse Video 2 / Muse Image 2（4–30 秒视频、6 种画幅、24h 滚动额度冷却与任务内无缝换号、One-Tap 免密保活），并保留角色感知生视频接口。", "修复 Muse2API「打开完整后台」未自动带入密钥的问题，点击即免登直达当前账号池。", "新增 Windows 系统代理自动读取与统一透传，修复 Muse 网页与通信线路不一致导致的 Still sending 错误。", "优化画布额度报错提示，明确显示 Muse 近 7 天或 24 小时视频额度上限及恢复时间。"] },
     { version: "v1.4.0", changes: ["修复本机 Codex 配置第三方中转站时因 /models 返回网页或缺少鉴权导致一键接入与对话报 502 的问题，直接读取本机 Codex config.toml 当前选中模型并在网关查询失败时自动降级。", "Codex Bridge 升级至 v8，支持 Windows 端 Codex 更新后自动发现最新路径并平滑重启升级。", "Muse2API 浏览器调试端口被占用时自动切换空闲端口；首页右上角新增会员订阅快捷入口。"] },
     { version: "v1.3.2", changes: ["修复 Windows 端 Codex 更新后旧版本路径失效的问题：Codex Bridge 自动动态发现最新有效 Codex CLI 路径并支持平滑重启升级。", "修复 Muse2API 启动时浏览器调试端口（19220）被占用导致启动失败的问题，冲突时自动切换空闲端口。", "软件首页右上角新增「订阅会员请点击链接」外链入口（https://pawpair.fun/）。"] },
     { version: "v1.3.0", changes: ["优化 IndexTTS 旁白时长对齐，优先使用 FFmpeg 变速，减少人声发糊；音色库新增音质与底噪提示。", "原生时间线混音默认升级至 48 kHz、AAC 192 kbps 并自动统一响度，支持一键同步最新节点素材。", "加固桌面端自动更新：升级前备份数据库并预演迁移，下载前检查只读目录，macOS 支持一键移至应用程序目录，复用已校验更新包并自动清理旧缓存。", "Windows x64 与 macOS ARM64 双平台签名更新，完整保留原有项目、素材、音色库与本地服务配置。"] },

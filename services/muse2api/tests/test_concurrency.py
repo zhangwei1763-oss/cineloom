@@ -57,7 +57,7 @@ def test_account_pool_manager():
         )
     )
 
-    pool = app.AccountPoolManager(dummy_store, per_account_limit=1)
+    pool = app.AccountPoolManager(dummy_store)
 
     # 线程 1 占用 acc-1
     a1 = pool.acquire(timeout=0.5)

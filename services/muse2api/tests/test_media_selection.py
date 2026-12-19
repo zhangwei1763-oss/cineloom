@@ -23,9 +23,6 @@ with tempfile.TemporaryDirectory(prefix='muse-media-test-', dir=Path.home(), ign
   engine.start();page=engine._open_page();engine.page=page
   page.js('''document.body.innerHTML=`<div class="group/msg"><button><img class="outline-media-protection-border" src="data:image/png;base64,aW5wdXQ="></button></div>`;''')
   upload=engine.attachments()
-  # Page-level decorative/thinking mascot <video> outside attachment cards and agent bubbles must be ignored.
-  page.js('''document.body.innerHTML=`<div class="thinking-mascot"><video src="blob:https://muse.ai/mascot-480x480"></video></div>`;''')
-  mascot_only=engine.attachments()
   page.js('''document.body.innerHTML=`<div data-testid="hatch-chat-attachment-presentation-image"><img class="outline-media-protection-border" src="data:image/png;base64,b3V0cHV0"></div><div class="group/msg"><button><img class="outline-media-protection-border" src="data:image/png;base64,aW5wdXQ="></button></div>`;''')
   atts=engine.attachments()
   # A later unrelated bubble must not override the already selected media URL.
@@ -68,11 +65,10 @@ with tempfile.TemporaryDirectory(prefix='muse-media-test-', dir=Path.home(), ign
   engine._normalize_image=lambda _:('', 'image/png')
   try:engine._attach_image('bad-reference'); rejected=False
   except module.MuseGenerationError:rejected=True
-  result={'upload_only_accepted':len(upload)>0,'mascot_video_accepted':len(mascot_only)>0,'result_sources':[a['src'] for a in atts], 'extract_b64':extracted.get('b64'),'stale_selected':selected['src'],'video_selected':video['vSrc'],'fallback_video_rejected':fallback_video_rejected,'tid_video_cover_rejected':tid_video_cover_rejected,'global_download_clicked':global_click,'invalid_reference_rejected':rejected,'multi_reference_uploaded':multi_reference_uploaded,'outside_remove_ignored':outside_remove_ignored}
+  result={'upload_only_accepted':len(upload)>0,'result_sources':[a['src'] for a in atts], 'extract_b64':extracted.get('b64'),'stale_selected':selected['src'],'video_selected':video['vSrc'],'fallback_video_rejected':fallback_video_rejected,'tid_video_cover_rejected':tid_video_cover_rejected,'global_download_clicked':global_click,'invalid_reference_rejected':rejected,'multi_reference_uploaded':multi_reference_uploaded,'outside_remove_ignored':outside_remove_ignored}
   print(json.dumps(result,sort_keys=True))
   if '--observe' not in sys.argv:
    assert not result['upload_only_accepted']
-   assert not result['mascot_video_accepted']
    assert result['result_sources']==['data:image/png;base64,b3V0cHV0']
    assert result['extract_b64']=='c2VsZWN0ZWQ='
    assert result['stale_selected']=='new-image'

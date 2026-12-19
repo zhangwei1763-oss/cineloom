@@ -41,3 +41,23 @@ func TestAppendDetectedProxyEnvRespectsExplicitProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestParseWindowsProxyServer(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"127.0.0.1:7897", "http://127.0.0.1:7897"},
+		{"http://127.0.0.1:7897/", "http://127.0.0.1:7897"},
+		{"http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:7892", "http://127.0.0.1:7891"},
+		{"http=127.0.0.1:7890", "http://127.0.0.1:7890"},
+		{"socks=127.0.0.1:10808", "socks5://127.0.0.1:10808"},
+		{"", ""},
+		{"invalid", ""},
+	}
+	for _, tc := range cases {
+		if got := parseWindowsProxyServer(tc.in); got != tc.want {
+			t.Errorf("parseWindowsProxyServer(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

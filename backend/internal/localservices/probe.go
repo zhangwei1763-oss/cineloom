@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -39,6 +40,9 @@ func (m *Manager) buildMuseStatus(ctx context.Context, cfg ServiceConfig, slot s
 		return st
 	}
 	key, _ := resolveOrCreateMuseKey(m.dataDir, cfg.ServiceDir)
+	if key != "" {
+		st.AdminURL = baseURL + "/admin?key=" + url.QueryEscape(key)
+	}
 	if slot.owned && slot.child != nil && !slot.child.exited {
 		if m.probeMuseIdentity(ctx, cfg.Port, slot.child.nonce) {
 			st.State = StateRunning
@@ -253,8 +257,8 @@ func museVideoCapabilityConfig() map[string]any {
 				"maxAudioBytes":           40 * 1024 * 1024,
 				"maxAudioDurationSeconds": 120,
 			},
-			"duration":          map[string]any{"selection": "range", "min": 2, "max": 15, "step": 1, "default": 5},
-			"ratios":            []string{"16:9", "9:16", "1:1", "4:3", "3:4"},
+			"duration":          map[string]any{"selection": "range", "min": 4, "max": 30, "step": 1, "default": 6},
+			"ratios":            []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
 			"defaultRatio":      "16:9",
 			"resolutions":       []string{"480p", "720p", "1080p"},
 			"defaultResolution": "720p",

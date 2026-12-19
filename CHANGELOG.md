@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.1
+
+- 内置 Muse2API 升级至 `v1.6.17`（并完整保留 CineLoom 专用的 `POST /v1/videos/role-aware` 接口）：适配 Muse Video 2 / Muse Image 2，画布 `muse-video` 时长放开至 4–30 秒并支持 6 种画幅（含 `21:9`）；支持 24h 滚动额度追踪、视频通道独立冷却、任务内无缝换号及 One-Tap 30/90 天免密保活。
+- 修复 Muse2API「打开完整后台」因浏览器残留旧密钥导致显示异常的问题：`AdminURL` 自动附带当前密钥，管理页优先使用 URL 密钥覆盖 `localStorage` 并自动清理地址栏参数。
+- 新增 Windows WinINET 系统代理自动读取与透传（`proxy_windows.go`），确保 Windows 下 Muse2API Python 会话与无头浏览器走同一代理线路，减少 `Still sending / Delivery not confirmed` 失败。
+- 优化画布额度报错分类（`specializeMuseQuota`）：Muse 账号触发近 7 天或 24 小时视频额度上限时，直接给出明确提示与恢复时间。
+
 ## v1.4.0
 
 - 修复本机 Codex 配置第三方中转站（如极影等）时，因查询 `/models` 返回 HTML 网页或缺少 `~/.codex/auth.json` 鉴权导致一键接入失败和对话报 502 的问题：Codex Bridge（v8）直接读取 `~/.codex/config.toml` 当前选中的模型并设为默认，网关 `/models` 异常时自动降级回退至本机 Codex 模型目录，不再阻断对话。

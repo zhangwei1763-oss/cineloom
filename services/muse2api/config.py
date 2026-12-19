@@ -104,8 +104,6 @@ class Config:
     chat_timeout: int = field(default_factory=lambda: int(_env("MUSE2API_CHAT_TIMEOUT", "300")))
     max_concurrency: int = field(default_factory=lambda: max(1, int(_env("MUSE2API_CONCURRENCY", "8"))))
 
-    account_concurrency: int = field(default_factory=lambda: max(1, min(4, int(_env("MUSE2API_ACCOUNT_CONCURRENCY", "4")))))
-
     # 参考图输入默认只允许调用方直接提供数据和公网 URL。
     # 仅可信单用户部署可显式设为 1 恢复服务器本地文件或私网抓取。
     ref_image_local_files: bool = field(
@@ -122,7 +120,7 @@ class Config:
         default_factory=lambda: _env("MUSE2API_TOOL_PROTOCOL", "0").strip() != "0")
 
     # 用量估算（默认关闭）。muse.ai 网页不返回 token 数，所以 usage 默认全是 0。
-    # 设 MUSE2API_ESTIMATE_USAGE=1 后，对话类接口（/v1/chat/completions、/v1/responses）
+    # 设 MUSE2API_ESTIMATE_USAGE=1 后，对话类接口（/v1/chat/completions、/v1/responses、/v1/messages）
     # 按字符粗估 token：CJK 字符每字算 1，其余每 4 个字符算 1；响应头带
     # X-Muse2api-Usage: estimated，提醒下游这是估算值，不是上游计量。
     estimate_usage: bool = field(
@@ -133,6 +131,12 @@ class Config:
     # 保持会话活性不失效，但依然不会参与正常业务生图、生视频与对话轮转调度。
     keepalive_disabled_accounts: bool = field(
         default_factory=lambda: _env("MUSE2API_KEEPALIVE_DISABLED_ACCOUNTS", "0").strip() != "0")
+
+    # 存储清理：临时下载目录默认保留 2 小时；历史媒体默认 0（永久保留，可按天数开启自动清理）
+    download_temp_ttl: int = field(
+        default_factory=lambda: max(600, int(_env("MUSE2API_DOWNLOAD_TEMP_TTL", "7200"))))
+    media_retention_days: int = field(
+        default_factory=lambda: max(0, int(_env("MUSE2API_MEDIA_RETENTION_DAYS", "0"))))
 
     @property
     def data_dir(self) -> str:

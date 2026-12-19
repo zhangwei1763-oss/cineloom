@@ -239,6 +239,43 @@ func referenceDurationCopy(text string) (categoryCopy, bool) {
 	return categoryCopy{}, false
 }
 
+func specializeMuseQuota(failure *Failure, fields extractedFields) {
+	if failure.Category != CategoryUnknown &&
+		failure.Category != CategoryQuotaUnknown &&
+		failure.Category != CategoryQuotaUser &&
+		failure.Category != CategoryQuotaUpstream &&
+		failure.Category != CategoryQuotaLimit &&
+		failure.Category != CategoryThrottled &&
+		failure.Category != CategoryAsyncFailed &&
+		failure.Category != CategoryProviderUnavailable {
+		return
+	}
+	message := strings.TrimSpace(fields.Message)
+	if message == "" {
+		return
+	}
+	compact := strings.ReplaceAll(message, " ", "")
+	switch {
+	case strings.Contains(compact, "近7天视频生成额度已达上限") || strings.Contains(compact, "7天视频生成额度"):
+		failure.Category = CategoryQuotaLimit
+		failure.Reason = "Muse 账号近 7 天视频生成额度已达上限"
+		failure.Action = "请在「设置 → 本地服务与音色 → Muse 账号管理」添加新账号，或等待额度重置后再试"
+	case strings.Contains(compact, "24小时视频额度均在冷却中") || strings.Contains(compact, "暂无未冷却的可用视频账号") || strings.Contains(compact, "24h视频额度上限"):
+		failure.Category = CategoryQuotaLimit
+		if strings.Contains(message, "最早约") {
+			failure.Reason = sanitizeProviderText(message)
+		} else {
+			failure.Reason = "Muse 账号 24 小时视频生成额度已达上限（正在冷却中）"
+		}
+		failure.Action = "可在「设置 → 本地服务与音色 → Muse 账号管理」添加新账号，或等待冷却恢复后再试"
+	case (strings.Contains(compact, "视频生成额度") || strings.Contains(compact, "视频额度")) &&
+		(strings.Contains(compact, "上限") || strings.Contains(compact, "耗尽") || strings.Contains(compact, "冷却") || strings.Contains(compact, "不足")):
+		failure.Category = CategoryQuotaLimit
+		failure.Reason = "Muse 账号视频生成额度已达上限"
+		failure.Action = "请在「设置 → 本地服务与音色 → Muse 账号管理」添加新账号，或等待额度恢复后再试"
+	}
+}
+
 func specializeMediaConstraints(failure *Failure, fields extractedFields) {
 	if failure.Category != CategoryUnknown && failure.Category != CategoryInvalidParams && failure.Category != CategoryInputTooLarge && failure.Category != CategoryInputInaccessible {
 		return

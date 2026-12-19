@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-// appendDetectedProxyEnv preserves explicit proxy env vars, and on macOS GUI launches
-// falls back to the active system HTTP/HTTPS proxy from `scutil --proxy` so managed
-// Muse2API Python requests and headless Chromium do not silently lose local proxies
-// (e.g. Clash/Mihomo on 127.0.0.1:7897) when CineLoom.app starts outside a shell.
+// appendDetectedProxyEnv preserves explicit proxy env vars, and on macOS/Windows GUI launches
+// falls back to the active system HTTP/HTTPS proxy (macOS `scutil --proxy` or Windows WinINET
+// registry) so managed Muse2API Python requests and headless Chromium share the exact same
+// local proxy (e.g. Clash/Mihomo on 127.0.0.1:7897) when CineLoom starts outside a shell.
 func appendDetectedProxyEnv(env []string) []string {
 	if hasAnyEnv(env, "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy") {
 		return env
@@ -50,6 +50,9 @@ func hasAnyEnv(env []string, keys ...string) bool {
 }
 
 func detectSystemHTTPProxy() string {
+	if runtime.GOOS == "windows" {
+		return detectWindowsSystemProxy()
+	}
 	if runtime.GOOS != "darwin" {
 		return ""
 	}
@@ -60,6 +63,64 @@ func detectSystemHTTPProxy() string {
 		return ""
 	}
 	return parseMacScutilProxy(string(out))
+}
+
+// parseWindowsProxyServer normalizes Windows WinINET ProxyServer registry values:
+// - "127.0.0.1:7897" or "http://127.0.0.1:7897"
+// - "http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:7892"
+func parseWindowsProxyServer(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if !strings.Contains(raw, "=") {
+		return normalizeWindowsProxyEndpoint(raw, "http")
+	}
+	byScheme := map[string]string{}
+	for _, part := range strings.Split(raw, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok {
+			continue
+		}
+		scheme := strings.ToLower(strings.TrimSpace(k))
+		addr := strings.TrimSpace(v)
+		if scheme != "" && addr != "" {
+			byScheme[scheme] = addr
+		}
+	}
+	for _, scheme := range []string{"https", "http"} {
+		if addr, ok := byScheme[scheme]; ok {
+			if u := normalizeWindowsProxyEndpoint(addr, "http"); u != "" {
+				return u
+			}
+		}
+	}
+	if addr, ok := byScheme["socks"]; ok {
+		if u := normalizeWindowsProxyEndpoint(addr, "socks5"); u != "" {
+			return u
+		}
+	}
+	return ""
+}
+
+func normalizeWindowsProxyEndpoint(addr, defaultScheme string) string {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return ""
+	}
+	if strings.Contains(addr, "://") {
+		return strings.TrimRight(addr, "/")
+	}
+	host, portStr, ok := strings.Cut(addr, ":")
+	if !ok {
+		return ""
+	}
+	host = strings.TrimSpace(host)
+	port, err := strconv.Atoi(strings.TrimSpace(portStr))
+	if host == "" || err != nil || port <= 0 || port > 65535 {
+		return ""
+	}
+	return fmt.Sprintf("%s://%s:%d", defaultScheme, host, port)
 }
 
 func parseMacScutilProxy(raw string) string {
