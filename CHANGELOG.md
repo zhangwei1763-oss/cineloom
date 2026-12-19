@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.2
+
+- 补齐应用内更新日志记录，发布包含 Windows Codex 更新路径动态兼容、Muse2API CDP 端口冲突自动切换与首页会员入口的正式版。
+
 ## v1.3.1
 
 - 修复 Windows 端 Codex 更新后旧版本路径失效的问题：Codex Bridge（v7）改为动态解析最新有效 Codex CLI 路径，健康检查新增可用性校验，Windows 端支持优雅关闭并无缝重启旧桥，同时加固 Microsoft Store 安装目录缓存失效校验。
