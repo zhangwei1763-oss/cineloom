@@ -131,6 +131,15 @@ class TestBrowserReconnect(unittest.TestCase):
         self.assertTrue(dead_browser.closed)
         self.assertIs(eng.browser, fresh_browser)
 
+    def test_media_status_pending_matches_chengpian_phrases(self):
+        self.assertTrue(engine.MuseEngine._media_status_pending(
+            "成片好了：16:9 横屏、720p、24 秒，含中文对白、音效与配乐，按节拍完成。"
+        ))
+        self.assertTrue(engine.MuseEngine._media_status_pending("成片已完成，请查收。"))
+        self.assertTrue(engine.MuseEngine._media_status_pending("这段成片已经生成好了"))
+        self.assertFalse(engine.MuseEngine._media_status_pending("抱歉，无法生成成片，请修改提示词。"))
+        self.assertFalse(engine.MuseEngine._media_status_pending("近7天视频生成额度已达上限"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1655,6 +1655,7 @@ class MuseEngine:
         t_start = time.time()
         stable_src, stable_n = "", 0
         last_txt, txt_stable = "", 0
+        pending_report_txt, pending_report_since = "", 0.0
         refusal_last, refusal_stable = "", 0
         quota_last, quota_stable = "", 0
         seen_stop = False
@@ -1842,9 +1843,11 @@ class MuseEngine:
                 else:
                     quota_last, quota_stable = "", 0
 
-                # Media-status text can precede a real attachment; do not fail on it.
+                # Media-status text can precede a real attachment; do not fail immediately,
+                # but still enforce a grace cap (90s) so missing attachments do not stall forever.
                 is_media_report = self._media_status_pending(cur_txt)
                 if not is_media_report:
+                    pending_report_txt, pending_report_since = "", 0.0
                     if cur_txt == last_txt:
                         txt_stable += 1
                     else:
@@ -1860,8 +1863,16 @@ class MuseEngine:
                             f"模型未生成媒体，仅返回文本: {clean}")
                 else:
                     txt_stable = 0
+                    if cur_txt != pending_report_txt:
+                        pending_report_txt = cur_txt
+                        pending_report_since = time.time()
+                    elif pending_report_since and (time.time() - pending_report_since) >= 90.0:
+                        clean = self._clean_model_text(cur_txt)
+                        raise MuseModelRefusalError(
+                            f"模型未生成媒体（已等待附件 90 秒仍未出现），仅返回文本: {clean}")
             else:
                 txt_stable = 0
+                pending_report_txt, pending_report_since = "", 0.0
                 quota_last, quota_stable = "", 0
 
             # Muse accepted the click but never created a thread. Requiring a completed
@@ -2061,11 +2072,11 @@ class MuseEngine:
             r"generated\s+.*image|verified\s+generated|artifact|"
             r"(?:^|[。.!！\n])\s*我?已经?按照?[^，,。.!！？?；;\n]{1,48}(?:作为|用作)"
             r"(?:第一帧|首帧)(?:参考图)?生成了?(?:视频)?(?=\s*(?:[，,。.!！；;]|$))|"
-            r"^(?:已(?:经)?(?:成功)?生成|生成好了|生成完毕|已完成|做好了)(?:[，。！\s]|$)|"
-            r"(?:视频|影片|短片|图片|图像)[^。！？!?\n]{0,40}"
-            r"(?:已(?:经)?(?:成功)?生成|生成(?:成功|好了|完毕|完成)|已(?:经)?完成|做好了)|"
+            r"^(?:已(?:经)?(?:成功)?生成|生成好了|生成完毕|已完成|做好了|成片(?:已(?:经)?)?(?:好了|完成|生成|出炉|输出))(?:[，。！：:\s]|$)|"
+            r"(?:视频|影片|短片|成片|图片|图像)[^。！？!?\n]{0,40}"
+            r"(?:已(?:经)?(?:成功)?生成|生成(?:成功|好了|完毕|完成)|已(?:经)?完成|做好了|好了)|"
             r"(?:已(?:经)?(?:成功)?生成|生成好了|生成完毕|已完成|做好了)"
-            r"[^。！？!?\n]{0,32}(?:视频|影片|短片|图片|图像)|"
+            r"[^。！？!?\n]{0,32}(?:视频|影片|短片|成片|图片|图像)|"
             r"\b(?:video|clip|image|picture|animation)\b[^.\n]{0,60}"
             r"\b(?:generated|created|rendered|completed|ready)\b|"
             r"\b(?:generated|created|rendered|completed)\b[^.\n]{0,32}"
