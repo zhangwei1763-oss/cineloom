@@ -11,7 +11,8 @@ import {
     type VideoSplitReplicateOptions,
     type VideoSplitReplicateWorkflowMode,
 } from "@/lib/canvas/canvas-video-split-replicate";
-import { configuredModelDisplayName, modelCompatibilityError, type ModelRequirements } from "@/lib/model-selection";
+import { modelCapabilityConfigFor, videoDurationAllowed } from "@/lib/model-capabilities";
+import { hasDeclaredModelCapability, configuredModelDisplayName, modelCompatibilityError, type ModelRequirements } from "@/lib/model-selection";
 import { selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 import type { CanvasNodeData, CanvasVideoFidelityReferenceMode } from "@/types/canvas";
 
@@ -34,21 +35,6 @@ const RATIO_OPTIONS = [
     { value: "1:1", label: "1:1 方形" },
     { value: "3:4", label: "3:4 竖版" },
     { value: "4:3", label: "4:3 横版" },
-];
-
-const SEGMENT_SECONDS_OPTIONS = [
-    { value: 4, label: "约 4 秒 / 段" },
-    { value: 6, label: "约 6 秒 / 段" },
-    { value: 8, label: "约 8 秒 / 段（推荐）" },
-    { value: 10, label: "约 10 秒 / 段" },
-];
-
-const MAX_SEGMENTS_OPTIONS = [
-    { value: 4, label: "最多 4 段（覆盖 ≤40s）" },
-    { value: 6, label: "最多 6 段（覆盖 ≤60s）" },
-    { value: 8, label: "最多 8 段（覆盖 ≤80s）" },
-    { value: 10, label: "最多 10 段（覆盖 ≤100s）" },
-    { value: 12, label: "最多 12 段（覆盖 ≤120s）" },
 ];
 
 const FIDELITY_REFERENCE_MODE_OPTIONS: Array<{ value: CanvasVideoFidelityReferenceMode; label: string }> = [
@@ -78,7 +64,7 @@ export function CanvasVideoSplitReplicateModal({
 
     const [workflowMode, setWorkflowMode] = useState<VideoSplitReplicateWorkflowMode>("fidelity");
     const [mode, setMode] = useState<"scenes" | "fixed">("scenes");
-    const [segmentSeconds, setSegmentSeconds] = useState<number>(8);
+    const [manualSeconds, setSegmentSeconds] = useState<number>(0);
     const [maxSegments, setMaxSegments] = useState<number>(10);
     const [ratio, setRatio] = useState<string>(inferredRatio);
     const [fidelityReferenceMode, setFidelityReferenceMode] = useState<CanvasVideoFidelityReferenceMode>("start_and_storyboard");
@@ -127,13 +113,11 @@ export function CanvasVideoSplitReplicateModal({
             audioCount: 0,
             characterCount: 0,
         },
-        videoSeconds: String(segmentSeconds),
         options: {
             size: ratio,
-            videoSeconds: segmentSeconds,
             videoGenerateAudio: generateAudio,
         },
-    }), [generateAudio, imageInputCount, ratio, segmentSeconds, usesSourceVideoRef]);
+    }), [generateAudio, imageInputCount, ratio, usesSourceVideoRef]);
 
     const videoModelOptions = useMemo(() => {
         const models = selectableModelsByCapability(config, "video");
@@ -168,16 +152,27 @@ export function CanvasVideoSplitReplicateModal({
         setSubmitError("");
     }, [defaultModel, defaultPlotModel, inferredRatio, open]);
 
+    const supportedSeconds = useMemo(() => {
+        const profile = modelCapabilityConfigFor(config, model).video;
+        if (!profile || !hasDeclaredModelCapability(config, model, "video") || profile.durationSupported === false) {
+            return [4, 5, 6, 7, 8];
+        }
+        return Array.from({ length: 27 }, (_, i) => i + 4).filter(sec => videoDurationAllowed(profile, sec));
+    }, [config, model]);
+    const chosenSeconds = supportedSeconds.includes(manualSeconds) ? manualSeconds : 0;
+    const segmentSeconds = chosenSeconds || supportedSeconds.at(-1) || 8;
     const selectedModelError = useMemo(() => {
         const chosen = model.trim() || defaultModel;
         if (!chosen) return "请先选择视频模型";
-        return modelCompatibilityError(config, chosen, requirements);
-    }, [config, defaultModel, model, requirements]);
+        if (!supportedSeconds.length) return "当前模型没有适用的 4–30 秒整数档位";
+        return modelCompatibilityError(config, chosen, { ...requirements, videoSeconds: String(segmentSeconds),
+            options: { ...requirements.options, videoSeconds: segmentSeconds } });
+    }, [config, defaultModel, model, requirements, segmentSeconds, supportedSeconds]);
 
     const durationMs = node.metadata?.durationMs || 0;
     const durationSec = durationMs > 0 ? Math.max(1, Math.ceil(durationMs / 1000)) : null;
-    const durationExceededError = durationMs > maxSegments * 10_000
-        ? `原视频约 ${durationSec} 秒，当前「最多 ${maxSegments} 段 × 每段上限 10 秒」最多覆盖 ${maxSegments * 10} 秒；请调大段数上限或先剪辑裁短。`
+    const durationExceededError = durationMs > maxSegments * segmentSeconds * 1000
+        ? `原视频约 ${durationSec} 秒，当前「最多 ${maxSegments} 段 × 每段上限 ${segmentSeconds} 秒」最多覆盖 ${maxSegments * segmentSeconds} 秒；请调大段数上限或先剪辑裁短。`
         : "";
 
     const lockSummary = useMemo(
@@ -207,6 +202,7 @@ export function CanvasVideoSplitReplicateModal({
                 workflowMode,
                 mode,
                 segmentSeconds,
+                supportedSeconds: supportedSeconds.filter(sec => sec <= segmentSeconds),
                 maxSegments,
                 model: model.trim() || defaultModel,
                 ratio,
@@ -350,10 +346,13 @@ export function CanvasVideoSplitReplicateModal({
                         <span className="block text-xs font-medium text-[var(--canvas-muted)]">目标每段时长</span>
                         <Select
                             className="w-full"
-                            value={segmentSeconds}
+                            value={chosenSeconds}
                             disabled={submitting}
                             onChange={(val) => setSegmentSeconds(val)}
-                            options={SEGMENT_SECONDS_OPTIONS}
+                            options={[
+                                { value: 0, label: `智能分段（最长 ${supportedSeconds.at(-1) ?? "—"} 秒）` },
+                                ...supportedSeconds.map(value => ({ value, label: `每段最多 ${value} 秒` })),
+                            ]}
                         />
                     </label>
                 </div>
@@ -416,7 +415,9 @@ export function CanvasVideoSplitReplicateModal({
                                 value={maxSegments}
                                 disabled={submitting}
                                 onChange={(val) => setMaxSegments(val)}
-                                options={MAX_SEGMENTS_OPTIONS}
+                                options={[4, 6, 8, 10, 12].map(value => ({
+                                    value, label: `最多 ${value} 段（覆盖 ≤${value * segmentSeconds}s）`,
+                                }))}
                             />
                         </div>
                     </label>

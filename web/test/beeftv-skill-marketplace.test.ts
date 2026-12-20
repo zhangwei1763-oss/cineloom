@@ -117,3 +117,11 @@ test("ambiguous legacy publication IDs require explicit correction before upload
     expect(needsPublicationTargetCorrection({ ...base, publicationTarget: "existing", marketSkillId: "local-one", metadata: { ...base.metadata, skillId: "local-one" } })).toBe(true);
     expect(needsPublicationTargetCorrection({ ...base, publicationTarget: "new", submissionId: "draft-one", metadata: { ...base.metadata, skillId: "assigned-cloud-one" } })).toBe(false);
 });
+
+test("same title in other repositories or sibling folders is not a duplicate", () => {
+    const item = { source: "magentosh/superpowers", skillId: "ai-image-generation", name: "ai-image-generation" };
+    const local = { skillName: item.name, sourceType: "github", sourceUrl: "https://github.com/magentosh/superpowers", sourceSubdir: item.skillId, isAdded: true };
+    expect(isPublicMarketSkillInstalled(item, [local])).toBe(true);
+    expect(isPublicMarketSkillInstalled({ ...item, source: "another/superpowers" }, [local])).toBe(false);
+    expect(isPublicMarketSkillInstalled(item, [{ ...local, sourceSubdir: "other" }])).toBe(false);
+});

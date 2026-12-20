@@ -64,6 +64,7 @@ export type SeparateResourceVideoAudioResponse = {
 export type SplitResourceVideoSegmentsRequest = {
     mode?: "scenes" | "fixed";
     segmentSeconds?: number;
+    adaptiveDuration?: boolean;
     sceneThreshold?: number;
     maxSegments?: number;
     includeTranscript?: boolean;

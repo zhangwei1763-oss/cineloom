@@ -239,13 +239,35 @@ func (s *Service) InstallGitHubSkill(userID string, req SkillGitHubInstallReques
 	if err != nil {
 		return nil, err
 	}
-	archive, commit, canonicalURL, resolvedRef, err := fetchGitHubSkillArchive(context.Background(), spec)
+	// A timed-out desktop client can retry while the first download is still running.
+	existing := func() (*SkillItem, error) {
+		id, err := s.repo.InstalledGitHubSkillID(userID, "https://github.com/"+spec.Owner+"/"+spec.Repo, spec.Subdir, spec.Ref, skillStatusEnabled)
+		if err != nil || id == "" {
+			return nil, err
+		}
+		return s.SkillDetail(userID, id)
+	}
+	if item, err := existing(); err != nil || item != nil {
+		return item, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 105*time.Second)
+	defer cancel()
+	archive, commit, canonicalURL, resolvedRef, err := fetchGitHubSkillArchive(ctx, spec)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, kernel.WrapAppError(http.StatusGatewayTimeout, "GitHub 技能下载超时，请检查网络后重试", err)
+		}
 		var appErr *kernel.AppError
 		if errors.As(err, &appErr) {
 			return nil, err
 		}
 		return nil, kernel.WrapAppError(http.StatusBadGateway, "GitHub 技能读取失败，请检查仓库地址和网络", err)
+	}
+	// Serialize only the final check and write, never network I/O.
+	unlock := s.lockMarket(userID)
+	defer unlock()
+	if item, err := existing(); err != nil || item != nil {
+		return item, err
 	}
 	return s.createSkillFromArchive(userID, archive, SkillInstallRequest{Tag: req.Tag, IsPrivate: req.IsPrivate}, "github", canonicalURL, resolvedRef, spec.Subdir, commit, req.AutoUpdate)
 }

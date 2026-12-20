@@ -48,16 +48,21 @@ function allocate(target, weights, minimum, maximum) {
 
 const SEGMENT_TARGET_MS = 8000;
 const SEGMENT_COMFORT_MIN_MS = 6000;
-const MUSE_MAX_SEGMENT_MS = 10000;
 const BOUNDARY_COST = { scene: 0, actionEnd: 0.25, speechPause: 0.4 };
 
 export function planContentSegments(input) {
-  const {
-    durationMs, boundaryCandidates = [], avoidRanges = [],
-    maxSegmentMs = MUSE_MAX_SEGMENT_MS,
-  } = input;
+  const { durationMs, boundaryCandidates = [], avoidRanges = [], supportedDurationsMs } = input;
   assert(between(durationMs, 1, 540000), "需要明确的成片时长（最多 540 秒）");
-  assert(between(maxSegmentMs, 4000, MUSE_MAX_SEGMENT_MS), "Muse 单段时长上限须在 4–10 秒内，不能超过 10 秒");
+  const adaptive = supportedDurationsMs !== undefined || input.maxSegmentMs !== undefined;
+  if (supportedDurationsMs !== undefined) {
+    assert(Array.isArray(supportedDurationsMs) && supportedDurationsMs.length > 0 &&
+      supportedDurationsMs.every(ms => between(ms, 1, 30000)), "需要模型合法时长档位（毫秒）");
+  }
+  const limit = input.maxSegmentMs ?? (adaptive ? 30000 : 10000);
+  assert(between(limit, 1000, 30000), "单段上限须在 1–30 秒内");
+  const allowed = [...new Set(supportedDurationsMs ?? [])].filter(ms => ms <= limit).sort((a,b) => a-b);
+  assert(!supportedDurationsMs || allowed.length, "当前上限下没有可用档位");
+  const maxSegmentMs = allowed.at(-1) ?? limit;
   assert(Array.isArray(boundaryCandidates) && boundaryCandidates.length <= 2000, "内容切点清单无效");
   assert(Array.isArray(avoidRanges) && avoidRanges.length <= 2000, "连续动作或对白区间清单无效");
   const candidates = new Map();
@@ -71,11 +76,11 @@ export function planContentSegments(input) {
     assert(range && between(range.startMs, 0, durationMs - 1) && between(range.endMs, range.startMs + 1, durationMs),
       "连续动作或对白区间越界");
   }
-  const targetMs = Math.min(SEGMENT_TARGET_MS, maxSegmentMs);
   const minCount = Math.ceil(durationMs / maxSegmentMs);
+  const targetMs = adaptive ? durationMs / minCount : Math.min(SEGMENT_TARGET_MS, maxSegmentMs);
   // Don't leave a short tail. Relax the comfort minimum only when no
   // partition can fit the whole clip under both the lower and upper limits.
-  const minimumMs = Math.min(SEGMENT_COMFORT_MIN_MS, targetMs, Math.floor(durationMs / minCount));
+  const minimumMs = Math.min(adaptive ? Math.max(allowed[0] ?? 0, SEGMENT_COMFORT_MIN_MS) : SEGMENT_COMFORT_MIN_MS, targetMs, Math.floor(durationMs / minCount));
   const times = new Set([0, durationMs, ...candidates.keys()]);
   for (let t = 250; t < durationMs; t += 250) times.add(t);
   // Include evenly balanced candidates when exact millisecond bounds
@@ -85,6 +90,7 @@ export function planContentSegments(input) {
   for (const count of new Set([minCount, Math.min(maxCount, balancedCount), maxCount])) {
     for (let i = 1; i < count; i++) times.add(Math.floor(i * durationMs / count));
   }
+  for (let i = 1; i < minCount; i++) times.add(i * maxSegmentMs);
   const ordered = [...times].sort((a, b) => a - b);
   const scores = new Array(ordered.length).fill(Infinity);
   const prev = new Array(ordered.length).fill(-1);
@@ -97,7 +103,9 @@ export function planContentSegments(input) {
       const length = end - ordered[j];
       if (length > maxSegmentMs) break;
       if (length < minimumMs) continue;
-      const score = scores[j] + ((length - targetMs) / 1000) ** 2 + boundary;
+      const padding = (allowed.find(ms => ms >= length) ?? length) - length;
+      const score = scores[j] + ((length - targetMs) / (adaptive ? 3000 : 1000)) ** 2 + boundary
+        + (adaptive ? 10 + padding / 1000 : 0);
       if (score < scores[i]) {
         scores[i] = score;
         prev[i] = j;
@@ -109,6 +117,7 @@ export function planContentSegments(input) {
     assert(prev[i] >= 0, "无法在单段时长限制内覆盖全片");
     const startMs = ordered[prev[i]], endMs = ordered[i];
     segments.push({ startMs, endMs, durationMs: endMs - startMs,
+      generationDurationMs: allowed.find(ms => ms >= endMs - startMs) ?? (endMs - startMs),
       endBoundary: endMs === durationMs ? "end" : (candidates.get(endMs) ?? "balanced") });
   }
   segments.reverse();

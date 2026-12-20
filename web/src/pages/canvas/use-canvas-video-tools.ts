@@ -819,6 +819,7 @@ export function useCanvasVideoTools({
                 {
                     mode: options.mode,
                     segmentSeconds: options.segmentSeconds,
+                    adaptiveDuration: !!options.supportedSeconds?.length,
                     maxSegments: options.maxSegments,
                     includeTranscript: options.includeTranscript,
                     includeOpeningFrames,

@@ -19,6 +19,7 @@ const (
 	DefaultSplitSegmentSeconds = 8
 	MinSplitSegmentSeconds     = 4
 	MaxSplitSegmentSeconds     = 10
+	MaxAdaptiveSegmentSeconds  = 30
 	DefaultSplitMaxSegments    = 10
 	MaxSplitSegments           = 12
 	DefaultSplitSceneThreshold = 0.35
@@ -30,10 +31,11 @@ const (
 var ErrSplitDurationExceedsCap = errors.New("视频时长超出拆段上限")
 
 type VideoSplitOptions struct {
-	Mode           string
-	SegmentSeconds int
-	SceneThreshold float64
-	MaxSegments    int
+	Mode             string
+	SegmentSeconds   int
+	AdaptiveDuration bool
+	SceneThreshold   float64
+	MaxSegments      int
 }
 
 type SplitRange struct {
@@ -73,8 +75,12 @@ func NormalizeVideoSplitOptions(opts VideoSplitOptions) VideoSplitOptions {
 	if segSec < MinSplitSegmentSeconds {
 		segSec = MinSplitSegmentSeconds
 	}
-	if segSec > MaxSplitSegmentSeconds {
-		segSec = MaxSplitSegmentSeconds
+	limit := MaxSplitSegmentSeconds
+	if opts.AdaptiveDuration {
+		limit = MaxAdaptiveSegmentSeconds
+	}
+	if segSec > limit {
+		segSec = limit
 	}
 	threshold := opts.SceneThreshold
 	if threshold <= 0 || math.IsNaN(threshold) || math.IsInf(threshold, 0) {
@@ -94,31 +100,36 @@ func NormalizeVideoSplitOptions(opts VideoSplitOptions) VideoSplitOptions {
 		maxSeg = MaxSplitSegments
 	}
 	return VideoSplitOptions{
-		Mode:           mode,
-		SegmentSeconds: segSec,
-		SceneThreshold: threshold,
-		MaxSegments:    maxSeg,
+		Mode:             mode,
+		SegmentSeconds:   segSec,
+		AdaptiveDuration: opts.AdaptiveDuration,
+		SceneThreshold:   threshold,
+		MaxSegments:      maxSeg,
 	}
 }
 
 // ValidateSplitDurationCap verifies that durationMs can be covered within
-// maxSegments * MaxSplitSegmentSeconds (strictly <= 10s per segment).
+// the configured segment budget.
 func ValidateSplitDurationCap(durationMs int64, opts VideoSplitOptions) error {
 	if durationMs <= 0 {
 		return ErrInvalidMedia
 	}
 	cfg := NormalizeVideoSplitOptions(opts)
-	maxCoverableMs := int64(cfg.MaxSegments) * int64(MaxSplitSegmentSeconds) * 1000
+	limit := MaxSplitSegmentSeconds
+	if cfg.AdaptiveDuration {
+		limit = cfg.SegmentSeconds
+	}
+	maxCoverableMs := int64(cfg.MaxSegments) * int64(limit) * 1000
 	if durationMs > maxCoverableMs {
 		sec := int(math.Ceil(float64(durationMs) / 1000.0))
 		return fmt.Errorf("%w：原视频约 %d 秒，按最多 %d 段（每段上限 %d 秒）无法完整覆盖，请调大段数上限或先剪辑裁短",
-			ErrSplitDurationExceedsCap, sec, cfg.MaxSegments, MaxSplitSegmentSeconds)
+			ErrSplitDurationExceedsCap, sec, cfg.MaxSegments, limit)
 	}
 	return nil
 }
 
 // PlanVideoSplitRanges partitions [0, durationMs] into contiguous segments where
-// every segment is strictly <= MaxSplitSegmentSeconds (10s) and count <= MaxSegments.
+// every segment is within the selected limit and count <= MaxSegments.
 func PlanVideoSplitRanges(durationMs int64, sceneCutsMs []int64, opts VideoSplitOptions) []SplitRange {
 	if durationMs <= 0 {
 		return nil
@@ -130,7 +141,9 @@ func PlanVideoSplitRanges(durationMs int64, sceneCutsMs []int64, opts VideoSplit
 	targetMs := int64(cfg.SegmentSeconds) * 1000
 	minChunkMs := int64(MinSplitSegmentSeconds) * 1000
 	maxChunkMs := int64(MaxSplitSegmentSeconds) * 1000
-	if targetMs > maxChunkMs {
+	if cfg.AdaptiveDuration {
+		maxChunkMs = targetMs
+	} else if targetMs > maxChunkMs {
 		targetMs = maxChunkMs
 	}
 
@@ -139,7 +152,31 @@ func PlanVideoSplitRanges(durationMs int64, sceneCutsMs []int64, opts VideoSplit
 	}
 
 	var ranges []SplitRange
-	if cfg.Mode == "fixed" {
+	if cfg.AdaptiveDuration {
+		// Keep the minimum number of requests. Leave enough room for every remaining
+		// segment; prefer a real scene boundary close to the balanced cut.
+		start := int64(0)
+		for left := (durationMs + targetMs - 1) / targetMs; left > 1; left-- {
+			remaining := durationMs - start
+			ideal := start + remaining/left
+			floor := min(minChunkMs, remaining/left)
+			low := max(start+floor, durationMs-(left-1)*targetMs)
+			high := min(start+targetMs, durationMs-(left-1)*floor)
+			end := max(low, min(high, start+((ideal-start+500)/1000)*1000))
+			if cfg.Mode == "scenes" {
+				best := float64(targetMs) / 5
+				for _, cut := range sceneCutsMs {
+					if dist := math.Abs(float64(cut - ideal)); cut >= low && cut <= high && dist < best {
+						end = cut
+						best = dist
+					}
+				}
+			}
+			ranges = append(ranges, SplitRange{StartMs: start, EndMs: end})
+			start = end
+		}
+		ranges = append(ranges, SplitRange{StartMs: start, EndMs: durationMs})
+	} else if cfg.Mode == "fixed" {
 		ranges = subdivideRangeEvenly(0, durationMs, targetMs)
 	} else {
 		// Sanitize and deduplicate scene cuts within (0, durationMs).

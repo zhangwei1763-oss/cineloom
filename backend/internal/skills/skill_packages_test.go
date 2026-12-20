@@ -792,7 +792,7 @@ func TestBuiltinSeedCommercialH3SkillsLoadAndValidateCleanly(t *testing.T) {
 			id:       "viral-video-clone",
 			name:     "爆款视频复刻",
 			tag:      "social",
-			contains: []string{"media.review_original", "video/mp4", "media.inspect", "canvas.script.prepare", "优先约 8 秒", "不超过 10 秒", "canvas.video.extract_frames", "canvas.image.contact_sheet", "不固定九宫格", "独立首帧", "first_frame", "reference_image", "canvas.generation.propose", "canvas.timeline.render", "不做低清试镜", "无需看片"},
+			contains: []string{"media.review_original", "video/mp4", "media.inspect", "canvas.script.prepare", "按当前模型实际档位", "不套用 Muse 上限", "canvas.video.extract_frames", "canvas.image.contact_sheet", "不固定九宫格", "独立首帧", "first_frame", "reference_image", "canvas.generation.propose", "canvas.timeline.render", "不做低清试镜", "无需看片"},
 			excludes: []string{"media.breakdown", "media.transcribe", "sceneCutsMs", "480p", "768p"},
 		},
 		{

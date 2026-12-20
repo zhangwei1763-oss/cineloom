@@ -30,6 +30,7 @@ export type VideoSplitReplicateOptions = {
     workflowMode?: VideoSplitReplicateWorkflowMode;
     mode: "scenes" | "fixed";
     segmentSeconds: number;
+    supportedSeconds?: number[];
     maxSegments: number;
     model: string;
     ratio: string;
@@ -505,7 +506,12 @@ function formatRangeLabel(startMs: number, endMs: number): string {
     return `${startSec}s–${endSec}s`;
 }
 
-export function clampSplitReplicateSeconds(durationMs: number): string {
+export function clampSplitReplicateSeconds(durationMs: number, supportedSeconds?: number[]): string {
+    if (supportedSeconds?.length) {
+        const legal = supportedSeconds.find(seconds => seconds * 1000 >= durationMs);
+        if (!legal) throw new Error("片段超出模型时长上限，请重新拆段");
+        return String(legal);
+    }
     const rounded = Math.round((durationMs || 5000) / 1000);
     const clamped = Math.max(4, Math.min(10, rounded));
     return String(clamped);
@@ -732,7 +738,7 @@ export function buildSplitReplicateGraph(
                     composerContent: prompt,
                     model: options.model,
                     size: options.ratio,
-                    seconds: clampSplitReplicateSeconds(targetClipDurationMs),
+                    seconds: clampSplitReplicateSeconds(targetClipDurationMs, options.supportedSeconds),
                     generateAudio: options.generateAudio ? "true" : "false",
                     watermark: "false",
                     draft: "false",
@@ -936,7 +942,7 @@ export function buildSplitReplicateGraph(
                 composerContent: prompt,
                 model: options.model,
                 size: options.ratio,
-                seconds: clampSplitReplicateSeconds(targetClipDurationMs),
+                seconds: clampSplitReplicateSeconds(targetClipDurationMs, options.supportedSeconds),
                 generateAudio: options.generateAudio ? "true" : "false",
                 watermark: "false",
                 draft: "false",

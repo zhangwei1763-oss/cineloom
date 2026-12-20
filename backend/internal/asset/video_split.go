@@ -20,6 +20,7 @@ const videoSplitTimeout = 3 * time.Minute
 
 type SplitVideoSegmentsRequest struct {
 	Mode                 string  `json:"mode,omitempty"`
+	AdaptiveDuration     bool    `json:"adaptiveDuration,omitempty"`
 	SegmentSeconds       int     `json:"segmentSeconds,omitempty"`
 	SceneThreshold       float64 `json:"sceneThreshold,omitempty"`
 	MaxSegments          int     `json:"maxSegments,omitempty"`
@@ -72,8 +73,12 @@ func (s *Service) SplitVideoSegments(
 	if mode != "" && mode != "scenes" && mode != "fixed" {
 		return nil, kernel.BadAuthRequest("不支持的拆段模式，请选择按切镜（scenes）或固定时长（fixed）")
 	}
-	if req.SegmentSeconds != 0 && (req.SegmentSeconds < mediatools.MinSplitSegmentSeconds || req.SegmentSeconds > mediatools.MaxSplitSegmentSeconds) {
-		return nil, kernel.BadAuthRequest(fmt.Sprintf("每段时长需在 %d–%d 秒之间", mediatools.MinSplitSegmentSeconds, mediatools.MaxSplitSegmentSeconds))
+	limit := mediatools.MaxSplitSegmentSeconds
+	if req.AdaptiveDuration {
+		limit = mediatools.MaxAdaptiveSegmentSeconds
+	}
+	if req.SegmentSeconds != 0 && (req.SegmentSeconds < mediatools.MinSplitSegmentSeconds || req.SegmentSeconds > limit) {
+		return nil, kernel.BadAuthRequest(fmt.Sprintf("每段时长需在 %d–%d 秒之间", mediatools.MinSplitSegmentSeconds, limit))
 	}
 	if req.MaxSegments != 0 && (req.MaxSegments < 1 || req.MaxSegments > mediatools.MaxSplitSegments) {
 		return nil, kernel.BadAuthRequest(fmt.Sprintf("最多拆分为 1–%d 段", mediatools.MaxSplitSegments))
@@ -99,10 +104,11 @@ func (s *Service) SplitVideoSegments(
 	defer os.RemoveAll(workDir)
 
 	opts := mediatools.NormalizeVideoSplitOptions(mediatools.VideoSplitOptions{
-		Mode:           mode,
-		SegmentSeconds: req.SegmentSeconds,
-		SceneThreshold: req.SceneThreshold,
-		MaxSegments:    req.MaxSegments,
+		Mode:             mode,
+		SegmentSeconds:   req.SegmentSeconds,
+		AdaptiveDuration: req.AdaptiveDuration,
+		SceneThreshold:   req.SceneThreshold,
+		MaxSegments:      req.MaxSegments,
 	})
 	split, err := mediatools.SplitVideoSegments(runCtx, srcFile, workDir, opts)
 	if err != nil {
@@ -293,7 +299,7 @@ func (s *Service) SplitVideoSegments(
 func splitRequestFingerprint(opts mediatools.VideoSplitOptions) string {
 	return strings.Join([]string{
 		opts.Mode,
-		strconv.Itoa(opts.SegmentSeconds),
+		strconv.Itoa(opts.SegmentSeconds), strconv.FormatBool(opts.AdaptiveDuration),
 		strconv.FormatFloat(opts.SceneThreshold, 'f', 3, 64),
 		strconv.Itoa(opts.MaxSegments),
 	}, ":")

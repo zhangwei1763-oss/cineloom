@@ -28,17 +28,32 @@ class CDP:
         self._id = 0
         self._lock = threading.Lock()
 
+    def is_connected(self) -> bool:
+        ws = getattr(self, "ws", None)
+        return bool(ws is not None and getattr(ws, "connected", False))
+
     def send(self, method: str, params: dict | None = None, timeout: float | None = None):
         with self._lock:
             self._id += 1
             mid = self._id
-            self.ws.send(json.dumps({"id": mid, "method": method, "params": params or {}}))
+            try:
+                self.ws.send(json.dumps({"id": mid, "method": method, "params": params or {}}))
+            except (websocket.WebSocketConnectionClosedException, OSError) as exc:
+                raise CDPError(f"CDP 连接已断开 ({method}): {exc}") from exc
             deadline = time.time() + (timeout or self.timeout)
             while time.time() < deadline:
                 try:
-                    msg = json.loads(self.ws.recv())
+                    raw = self.ws.recv()
                 except websocket.WebSocketTimeoutException:
                     continue
+                except (websocket.WebSocketConnectionClosedException, OSError) as exc:
+                    raise CDPError(f"CDP 连接已断开 ({method}): {exc}") from exc
+                except Exception:  # noqa: BLE001
+                    continue
+                if not raw:
+                    raise CDPError(f"CDP 连接已关闭 ({method})")
+                try:
+                    msg = json.loads(raw)
                 except Exception:  # noqa: BLE001
                     continue
                 if msg.get("id") == mid:

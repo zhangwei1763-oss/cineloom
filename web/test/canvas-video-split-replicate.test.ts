@@ -623,3 +623,9 @@ describe("canvas video split replicate helpers", () => {
         expect(cuePrompt).toContain("[段内 4.4s–6.4s · 对应格6-格8] “接下来我就不客气了”");
     });
 });
+
+test("adaptive video seconds use the next supported value without clipping", () => {
+    expect(clampSplitReplicateSeconds(24000, [8, 24, 30])).toBe("24");
+    expect(clampSplitReplicateSeconds(24100, [8, 24, 30])).toBe("30");
+    expect(() => clampSplitReplicateSeconds(30100, [8, 24, 30])).toThrow();
+});

@@ -373,10 +373,61 @@ class MuseEngine:
     def _debug_url(self):
         return f"http://127.0.0.1:{self.cfg.cdp_port}/json/version"
 
+    def _browser_connected(self) -> bool:
+        b = self.browser
+        if b is None:
+            return False
+        checker = getattr(b, "is_connected", None)
+        if callable(checker):
+            try:
+                return bool(checker())
+            except Exception:
+                return False
+        return True
+
+    def _reconnect_browser(self) -> bool:
+        """Reconnect dead browser-level CDP websocket (reusing healthy Chrome or restarting it)."""
+        with self._start_lock:
+            old = self.browser
+            self.browser = None
+            if old is not None:
+                try:
+                    old.close()
+                except Exception:
+                    pass
+            try:
+                v = http_json(self._debug_url(), timeout=2)
+                if v and "webSocketDebuggerUrl" in v:
+                    self.browser = CDP(v["webSocketDebuggerUrl"], timeout=180)
+                    print("[muse2api] browser CDP websocket reconnected", flush=True)
+                    return True
+            except Exception as exc:  # noqa: BLE001
+                print(f"[muse2api] browser CDP reconnect failed, restarting Chromium: {exc}", flush=True)
+        try:
+            self.start()
+            return self._browser_connected()
+        except Exception as exc:  # noqa: BLE001
+            print(f"[muse2api] Chromium restart failed during reconnect: {exc}", flush=True)
+            return False
+
     def start(self):
         with self._start_lock:
-            if self.proc and self.proc.poll() is None and self.browser:
+            if self.proc and self.proc.poll() is None and self._browser_connected():
                 return
+            if self.browser is not None and not self._browser_connected():
+                try:
+                    self.browser.close()
+                except Exception:
+                    pass
+                self.browser = None
+            if self.proc and self.proc.poll() is None and self.browser is None:
+                try:
+                    v = http_json(self._debug_url(), timeout=2)
+                    if v and "webSocketDebuggerUrl" in v:
+                        self.browser = CDP(v["webSocketDebuggerUrl"], timeout=180)
+                        return
+                except Exception:
+                    pass
             env = dict(os.environ)
             env.setdefault("HOME", self.cfg.home_dir)
             env["PATH"] = (self.cfg.extra_path + os.pathsep + env.get("PATH", "")) if self.cfg.extra_path else env.get("PATH", "")
@@ -532,53 +583,62 @@ class MuseEngine:
 
     def _open_page(self, proxy: dict | None = None):
         """Create an isolated account context; never fall back to shared cookies."""
+        if not self._browser_connected():
+            self._reconnect_browser()
         if not self.browser:
             error = MuseProxyError if proxy else MuseGenerationError
             raise error("浏览器未连接，无法创建独立账号会话；未回退共享标签页")
-        page = None
-        try:
-            if proxy:
-                relay = HTTPProxyRelay(proxy)
-                self._ensure_local().proxy_relay = relay
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            page = None
+            try:
+                if proxy:
+                    relay = HTTPProxyRelay(proxy)
+                    self._ensure_local().proxy_relay = relay
+                    with self._contexts_lock:
+                        self._proxy_relays.add(relay)
+                    res = self.browser.send("Target.createBrowserContext", {
+                        "proxyServer": relay.url,
+                        "proxyBypassList": "<-loopback>",
+                    })
+                else:
+                    res = self.browser.send("Target.createBrowserContext")
+                ctx_id = res.get("result", {}).get("browserContextId")
+                if not ctx_id:
+                    raise MuseGenerationError("Chromium 未返回独立上下文 ID")
+                self.current_context_id = ctx_id
                 with self._contexts_lock:
-                    self._proxy_relays.add(relay)
-                res = self.browser.send("Target.createBrowserContext", {
-                    "proxyServer": relay.url,
-                    "proxyBypassList": "<-loopback>",
+                    self._active_contexts.add(ctx_id)
+                t_res = self.browser.send("Target.createTarget", {
+                    "url": "about:blank", "browserContextId": ctx_id,
                 })
-            else:
-                res = self.browser.send("Target.createBrowserContext")
-            ctx_id = res.get("result", {}).get("browserContextId")
-            if not ctx_id:
-                raise MuseGenerationError("Chromium 未返回独立上下文 ID")
-            self.current_context_id = ctx_id
-            with self._contexts_lock:
-                self._active_contexts.add(ctx_id)
-            t_res = self.browser.send("Target.createTarget", {
-                "url": "about:blank", "browserContextId": ctx_id,
-            })
-            target_id = t_res.get("result", {}).get("targetId")
-            if not target_id:
-                raise MuseGenerationError("Chromium 未返回独立页面 ID")
-            ws_url = f"ws://127.0.0.1:{self.cfg.cdp_port}/devtools/page/{target_id}"
-            page = CDP(ws_url, timeout=180)
-            page.send("Network.enable")
-            page.send("Page.enable")
-            page.send("Runtime.enable")
-            page.send("Browser.setDownloadBehavior", {
-                "behavior": "allow", "downloadPath": self._new_download_dir(),
-                "browserContextId": ctx_id,
-            })
-            return page
-        except Exception:
-            if page:
-                try:
-                    page.close()
-                except Exception:
-                    pass
-            self._close_page()
-            error = MuseProxyError if proxy else MuseGenerationError
-            raise error("无法创建该账号的独立浏览器会话；未回退共享标签页或直连") from None
+                target_id = t_res.get("result", {}).get("targetId")
+                if not target_id:
+                    raise MuseGenerationError("Chromium 未返回独立页面 ID")
+                ws_url = f"ws://127.0.0.1:{self.cfg.cdp_port}/devtools/page/{target_id}"
+                page = CDP(ws_url, timeout=180)
+                page.send("Network.enable")
+                page.send("Page.enable")
+                page.send("Runtime.enable")
+                page.send("Browser.setDownloadBehavior", {
+                    "behavior": "allow", "downloadPath": self._new_download_dir(),
+                    "browserContextId": ctx_id,
+                })
+                return page
+            except Exception as exc:
+                last_exc = exc
+                print(f"[muse2api] _open_page failed (attempt {attempt + 1}/2): {exc}", flush=True)
+                if page:
+                    try:
+                        page.close()
+                    except Exception:
+                        pass
+                self._close_page()
+                if attempt == 0 and self._reconnect_browser():
+                    continue
+                break
+        error = MuseProxyError if proxy else MuseGenerationError
+        raise error("无法创建该账号的独立浏览器会话；未回退共享标签页或直连") from None
 
     @staticmethod
     def _harvest_response_cookies(resp, cur_cookies: dict, cur_exp: dict,

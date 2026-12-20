@@ -146,6 +146,16 @@ export function listSkills(input: ListSkillsInput = {}) {
     return http.get<SkillList>(`/skills?${params.toString()}`);
 }
 
+// Locate the result using the same scope, order and page size as the desktop list.
+export async function locateInstalledSkill(id: string, pageSize: number) {
+    for (let page = 1; ; page++) {
+        const result = await listSkills({ scope: "mine", page, pageSize });
+        const skill = result.skills.find(item => item.skillId === id);
+        if (skill) return { skill, page };
+        if (!result.hasMore || !result.skills.length) throw new Error("在「我的技能」中尚未找到安装记录");
+    }
+}
+
 export function getSkill(id: string) {
     return http.get<{ skill: Skill }>(`/skills/${encodeURIComponent(id)}`);
 }
@@ -157,7 +167,7 @@ export function listAddedSkills() {
     if (addedSkillsRequest?.scope === scope) return addedSkillsRequest.promise;
     const promise = readAddedSkillsWithRetry()
         .then((value) => {
-            addedSkillsCache = { scope, value, expiresAt: Date.now() + 15_000 };
+            if (addedSkillsRequest?.promise === promise) addedSkillsCache = { scope, value, expiresAt: Date.now() + 15_000 };
             return value;
         })
         .finally(() => {
@@ -180,6 +190,7 @@ async function readAddedSkillsWithRetry() {
 }
 
 export function invalidateAddedSkillsCache() {
+    addedSkillsRequest = null;
     addedSkillsCache = null;
     if (typeof window !== "undefined") window.dispatchEvent(new Event("canvas-skills-changed"));
 }
@@ -200,7 +211,7 @@ export function installSkillUpload(input: InstallSkillUploadInput) {
 }
 
 export function installGitHubSkill(input: InstallGitHubSkillInput) {
-    return http.post<{ skill: Skill }>("/skills/install/github", input).finally(invalidateAddedSkillsCache);
+    return http.post<{ skill: Skill }>("/skills/install/github", input, { timeout: 120_000 }).finally(invalidateAddedSkillsCache);
 }
 
 export function listSkillFiles(id: string) {
@@ -220,7 +231,7 @@ export function searchSkillFiles(id: string, query: string) {
 }
 
 export function syncSkill(id: string) {
-    return http.post<{ skill: Skill }>(`/skills/${encodeURIComponent(id)}/sync`).finally(invalidateAddedSkillsCache);
+    return http.post<{ skill: Skill }>(`/skills/${encodeURIComponent(id)}/sync`, undefined, { timeout: 120_000 }).finally(invalidateAddedSkillsCache);
 }
 
 export function skillFileRawURL(id: string, path: string) {

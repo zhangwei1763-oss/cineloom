@@ -91,5 +91,18 @@ test('relaxes the comfort floor when mathematically impossible, not the ten-seco
     assert.ok(got.segments.every(s => s.durationMs > 0 && s.durationMs <= 10000));
     assert.equal(got.shortDurationAdjusted, total < 12000 && (total < 6000 || total > 10000));
   }
-  assert.throws(() => plan({ mode: 'content', durationMs: 30000, maxSegmentMs: 10500 }), /10 秒/);
+  assert.throws(() => plan({ mode: 'content', durationMs: 30000, maxSegmentMs: 31000 }), /30 秒/);
+});
+
+test('adaptive duration respects catalog, natural cuts, discrete padding and short tails', () => {
+  const run = (ms, opts={}) => plan({mode:'content', durationMs:ms,
+    supportedDurationsMs:Array.from({length:27},(_,i)=>4000+i*1000), ...opts}).segments;
+  for (const [ms,expected] of [[24000,[24000]], [30000,[30000]], [35000,[18000,17000]],
+    [45000,[23000,22000]], [60000,[30000,30000]]]) {
+    assert.deepEqual(run(ms).map(x=>x.durationMs),expected);
+  }
+  assert.equal(run(35000,{boundaryCandidates:[{atMs:16000,kind:'scene'}]})[0].endMs,16000);
+  assert.equal(run(3210)[0].generationDurationMs,4000);
+  assert.deepEqual(run(19000,{supportedDurationsMs:[5000,10000]}).map(x=>x.generationDurationMs),[10000,10000]);
+  assert.throws(()=>run(15000,{supportedDurationsMs:[]}));
 });

@@ -22,7 +22,7 @@ export const searchPublicSkillMarket = (q = "") => http.get<PublicMarketSearchRe
 export const getPublicSkillsAbout = (ids: string[]) => http.post<{ about: Record<string, string> }>(`${root}/public/about`, { ids });
 export const getMarketRelease = (skillId: string, releaseId: string) => http.get<MarketRelease>(`${root}/releases/${id(skillId)}/${id(releaseId)}`);
 export const getMarketFile = (skillId: string, releaseId: string, path: string, offset = 0) => http.get<{ content: string; encoding: string; eof: boolean; nextOffset: number }>(`${root}/releases/${id(skillId)}/${id(releaseId)}/file`, { params: { path, offset } });
-export const installMarketRelease = (skillId: string, releaseId: string) => changed(http.post<{ skill: Skill }>(`${root}/install`, { skillId, releaseId }));
+export const installMarketRelease = (skillId: string, releaseId: string) => changed(http.post<{ skill: Skill }>(`${root}/install`, { skillId, releaseId }, { timeout: 120_000 }));
 export const getInstalledVersions = (skillId: string) => http.get<{ versions: InstalledVersion[] }>(`${root}/versions/${id(skillId)}`);
 export const rollbackSkill = (skillId: string, versionId: string) => changed(http.post<{ skill: Skill }>(`${root}/rollback`, { skillId, versionId }));
 export const forkSkill = (skillId: string) => changed(http.post<{ skill: Skill }>(`${root}/fork`, { skillId }));

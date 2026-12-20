@@ -72,3 +72,14 @@ func (r *Repository) AutoUpdatingGitHubSkills() ([]model.Skill, error) {
 func (r *Repository) SaveSkill(skill *model.Skill) error {
 	return r.db.Save(skill).Error
 }
+
+// InstalledGitHubSkillID compares the repository case-insensitively, but not paths or refs.
+func (r *Repository) InstalledGitHubSkillID(user, url, subdir, ref string, status int) (string, error) {
+	var row model.Skill
+	q := r.db.Model(&model.Skill{}).Where("owner_id = ? AND source_type = ? AND LOWER(source_url) = LOWER(?) AND source_subdir = ? AND status = ?", user, "github", url, subdir, status)
+	if ref != "" {
+		q = q.Where("source_ref = ?", ref)
+	}
+	err := q.Select("id").Order("created_at DESC").Limit(1).Find(&row).Error
+	return row.ID, err
+}

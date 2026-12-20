@@ -65,15 +65,11 @@ export function isPublicMarketSkillInstalled(
     const repoUrl = `https://github.com/${item.source}`.toLowerCase();
     return skills.some((skill) => {
         if (skill.sourceType === "builtin" && !skill.isAdded) return false;
-        if (
-            skill.sourceType === "github" &&
-            skill.sourceUrl?.toLowerCase() === repoUrl &&
-            (skill.sourceSubdir === item.skillId ||
-                Boolean(skill.sourceSubdir?.endsWith(`/${item.skillId}`)) ||
-                skill.skillName === item.name ||
-                skill.skillName === item.skillId)
-        ) {
-            return true;
+        if (skill.sourceType === "github") {
+            if (skill.sourceUrl?.toLowerCase() !== repoUrl) return false;
+            return skill.sourceSubdir
+                ? skill.sourceSubdir === item.skillId || skill.sourceSubdir.endsWith(`/${item.skillId}`)
+                : skill.skillName === item.name || skill.skillName === item.skillId;
         }
         return skill.skillName === item.name || skill.skillName === item.skillId;
     });

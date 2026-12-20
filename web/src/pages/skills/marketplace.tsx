@@ -1,3 +1,4 @@
+import { getTransportFailureKind } from "@/services/api/request";
 import { cineloomDisplayText } from "@/lib/cineloom-brand";
 import { App, Alert, Button, Dropdown, Select, Skeleton, Tooltip } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -6,7 +7,7 @@ import { WorkspacePage } from "@/components/layout/workspace-page";
 import { CollectionHeader } from "@/components/layout/collection-header";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
-import { addSkill, deleteSkill, getSkill, installGitHubSkill, likeSkill, listSkills, removeSkill, syncSkill, unlikeSkill, type Skill } from "@/services/api/skills";
+import { addSkill, deleteSkill, getSkill, installGitHubSkill, likeSkill, listSkills, locateInstalledSkill, removeSkill, syncSkill, unlikeSkill, type Skill } from "@/services/api/skills";
 import { getAssistantSettings, isAssistantSettingsUnavailableError, updateAssistantSettings } from "@/services/api/assistant-settings";
 import { forkSkill, getInstalledVersions, getMarketRelease, getPublicSkillsAbout, installMarketRelease, rollbackSkill, searchPublicSkillMarket, searchSkillMarket, type InstalledVersion, type MarketItem, type MarketRelease, type PublicMarketSkill } from "@/services/api/skill-market";
 import { SkillEditorDrawer } from "./skill-editor-drawer";
@@ -54,7 +55,14 @@ export default function SkillMarketplace() {
     const [editorOpen, setEditorOpen] = useState(false);
     const [guideOpen, setGuideOpen] = useState(false);
     const [installOpen, setInstallOpen] = useState(false);
-    const [pendingInstall, setPendingInstall] = useState<{ request: SkillMarketInstallConfirmRequest; onRun: () => void } | null>(null);
+    type InstallJob = {
+        id: string;
+        request: SkillMarketInstallConfirmRequest;
+        submit: () => Promise<{ skill: Skill }>;
+    };
+    const [pendingInstall, setPendingInstall] = useState<InstallJob | null>(null);
+    const [installError, setInstallError] = useState("");
+    const [verifyId, setVerifyId] = useState("");
     const [versions, setVersions] = useState<{ skill: Skill; items: InstalledVersion[] } | null>(null);
     const [versionId, setVersionId] = useState("");
     const [scriptAutoRun, setScriptAutoRun] = useState(false);
@@ -163,55 +171,66 @@ export default function SkillMarketplace() {
     const openRelease = (skillId: string, releaseId: string) => setParams({ tab: "market", skillId, releaseId });
     const deleteLocal = (skill: Skill) => modal.confirm({ title: `删除本机的“${skill.skillName}”？`, content: "本机技能文件和历史版本会被删除。公开市场中的版本不会改变。", okText: "删除本机技能", cancelText: "取消", okButtonProps: { danger: true }, onOk: async () => { await deleteSkill(skill.skillId); setDetail(null); reload(); } });
     const showVersions = async (skill: Skill) => action(async () => { const value = await getInstalledVersions(skill.skillId); setVersions({ skill, items: value.versions }); setVersionId(skill.versionId); }, undefined, "无法读取历史版本", "请关闭版本窗口后重试。");
-    const install = (target: Pick<MarketRelease, "skillId" | "releaseId">, showMine: boolean) => {
+    const closeInstall = () => {
+        setPendingInstall(null);
+        setInstallError("");
+        setVerifyId("");
+    };
+    const runInstall = async (job: InstallJob) => {
         if (installing.current) return;
         installing.current = true;
-        setInstallingRelease(target.releaseId);
-        void action(async () => {
-            const { skill } = await installMarketRelease(target.skillId, target.releaseId);
-            setInstalled(previous => [skill, ...previous.filter(item => item.skillId !== skill.skillId)]);
-            if (showMine) { setRelease(null); changeTab("mine"); }
-        }, "已安装，可在画布助手中选择使用", "安装未完成", "请查看失败原因后重试，或打开技能详情检查使用条件。")
-            .finally(() => { installing.current = false; setInstallingRelease(""); });
-    };
-    const requestInstall = (target: Pick<MarketItem, "skillId" | "releaseId" | "name" | "versionLabel" | "author" | "description">, showMine: boolean) => {
-        if (isOfficialBuiltinMarketSkill(target, installed)) {
-            install(target, showMine);
-            return;
+        setBusy(true);
+        setInstallingRelease(job.id);
+        setInstallError("");
+        let id = verifyId;
+        try {
+            if (!id) {
+                const result = await job.submit();
+                id = result.skill.skillId;
+                if (!id) throw new Error("服务未返回技能编号");
+                setVerifyId(id);
+            }
+            // A successful POST is not a substitute for reading back the saved skill.
+            const { skill, page: installedPage } = await locateInstalledSkill(id, SKILL_PAGE_SIZE);
+            setInstalled(previous => [skill, ...previous.filter(item => item.skillId !== id)]);
+            closeInstall();
+            setPublicDetail(null);
+            setRelease(null);
+            changeTab("mine");
+            setPage(installedPage);
+            reload();
+            message.success(`${skill.skillName} 已安装${skill.isAdded ? "" : "（未启用）"}`);
+        } catch (error) {
+            const timeout = getTransportFailureKind(error) === "timeout";
+            setInstallError(skillFailureMessage(error, id ? "暂时无法核对本机安装记录" : timeout ? "安装请求超时" : "安装未完成",
+                id ? "重试仅重新核对，不会再次安装。" : "请检查网络及技能来源后重试。"));
+        } finally {
+            installing.current = false;
+            setInstallingRelease("");
+            setBusy(false);
         }
-        setPendingInstall({
-            onRun: () => install(target, showMine),
+    };
+    const requestInstall = (target: Pick<MarketItem, "skillId" | "releaseId" | "name" | "versionLabel" | "author" | "description">) => {
+        const builtin = isOfficialBuiltinMarketSkill(target, installed);
+        const job = {
+            id: target.releaseId,
+            submit: () => installMarketRelease(target.skillId, target.releaseId),
             request: {
-                skillId: target.skillId,
-                releaseId: target.releaseId,
-                name: target.name,
-                versionLabel: target.versionLabel,
-                author: target.author,
-                description: target.description,
-                isUpdate: marketInstallationState(target, installed) === "update",
+                skillId: target.skillId, releaseId: target.releaseId, name: target.name,
+                versionLabel: target.versionLabel, author: target.author, description: target.description,
+                isUpdate: marketInstallationState(target, installed) === "update", builtin,
             },
-        });
+        };
+        setPendingInstall(job);
+        if (builtin) void runInstall(job);
     };
-    const installPublic = (item: PublicMarketSkill, showMine: boolean) => {
-        if (installing.current) return;
-        installing.current = true;
-        setInstallingRelease(item.id);
-        void action(async () => {
-            const { skill } = await installGitHubSkill({
-                url: item.sourceUrl || `https://github.com/${item.source}`,
-                subdir: item.skillId,
-                tag: "others",
-                isPrivate: true,
-                autoUpdate: true,
-            });
-            setInstalled(previous => [skill, ...previous.filter(existing => existing.skillId !== skill.skillId)]);
-            if (showMine) { setPublicDetail(null); changeTab("mine"); }
-        }, "已从 GitHub 安装技能，可在画布助手中选择使用", "GitHub 技能安装未完成", "请检查网络连接或仓库地址后重试。")
-            .finally(() => { installing.current = false; setInstallingRelease(""); });
-    };
-    const requestPublicInstall = (item: PublicMarketSkill, showMine: boolean) => {
+    const requestPublicInstall = (item: PublicMarketSkill) => {
         setPendingInstall({
-            onRun: () => installPublic(item, showMine),
+            id: item.id,
+            submit: () => installGitHubSkill({
+                url: item.sourceUrl || `https://github.com/${item.source}`,
+                subdir: item.skillId, tag: "others", isPrivate: true, autoUpdate: true,
+            }),
             request: {
                 skillId: item.skillId,
                 name: item.name,
@@ -308,7 +327,7 @@ export default function SkillMarketplace() {
                             <div className="workspace-list-controls">
                                 <Tooltip title={isOfficial ? "CineLoom 内置技能" : `作者：${item.author || "未提供"}`}><span className="skill-origin-label">{isOfficial ? "内置" : "市场"}</span></Tooltip>
                                 <Button size="small" onClick={() => openRelease(item.skillId, item.releaseId)} disabled={busy}>查看详情</Button>
-                                <Button type="primary" size="small" className="min-w-16" aria-label={`${installLabel}${item.name}`} loading={installingRelease === item.releaseId} disabled={!canInstallMarketRelease({ busy, installedLoading, installedError, installation, unsupportedReasons: itemUnsupported })} onClick={() => requestInstall(item, false)}>{installLabel}</Button>
+                                <Button type="primary" size="small" className="min-w-16" aria-label={`${installLabel}${item.name}`} loading={installingRelease === item.releaseId} disabled={!canInstallMarketRelease({ busy, installedLoading, installedError, installation, unsupportedReasons: itemUnsupported })} onClick={() => requestInstall(item)}>{installLabel}</Button>
                             </div>
                         </article>;
                     })}
@@ -322,7 +341,7 @@ export default function SkillMarketplace() {
                             <div className="workspace-list-controls">
                                 <Tooltip title={`来源仓库：${item.source} · ${formatSkillCount(item.installs)} 次安装`}><span className="skill-origin-label">市场</span></Tooltip>
                                 <Button size="small" onClick={() => openPublicSkill(item)} disabled={busy}>查看详情</Button>
-                                <Button type="primary" size="small" className="min-w-16" aria-label={`${installLabel}${item.name}`} loading={installingRelease === item.id} disabled={busy || installedLoading || isInstalled} onClick={() => requestPublicInstall(item, false)}>{installLabel}</Button>
+                                <Button type="primary" size="small" className="min-w-16" aria-label={`${installLabel}${item.name}`} loading={installingRelease === item.id} disabled={busy || installedLoading || isInstalled} onClick={() => requestPublicInstall(item)}>{installLabel}</Button>
                             </div>
                         </article>;
                     })}
@@ -356,7 +375,7 @@ export default function SkillMarketplace() {
             </div>
             {!loading && !error && (total > SKILL_PAGE_SIZE || page > 1) ? <nav className="skill-market-pagination" aria-label="技能分页"><Button disabled={page <= 1} onClick={() => setPage(n => n - 1)}>上一页</Button><span>第 {page} / {Math.max(1, Math.ceil(total / SKILL_PAGE_SIZE))} 页 · 共 {total} 项</span><Button disabled={page * SKILL_PAGE_SIZE >= total} onClick={() => setPage(n => n + 1)}>下一页</Button></nav> : null}
         </>}
-        <AppModal flush scrollBody className="skill-release-dialog" wrapClassName="skill-release-wrap" open={Boolean(release)} title={release?.name || "技能详情"} onCancel={() => { setRelease(null); setParams({ tab: "market" }); }} footer={<Button type="primary" loading={busy} disabled={!canInstallMarketRelease({ busy, installedLoading, installedError, installation: releaseInstallation, unsupportedReasons: releaseUnsupported })} onClick={() => { if (release) requestInstall(release, true); }}>{releaseInstallation === "installed" ? "已安装" : releaseInstallation === "update" ? "更新此版本" : "安装此版本"}</Button>} width="min(760px, calc(100vw - 32px))">
+        <AppModal flush scrollBody className="skill-release-dialog" wrapClassName="skill-release-wrap" open={Boolean(release)} title={release?.name || "技能详情"} onCancel={() => { setRelease(null); setParams({ tab: "market" }); }} footer={<Button type="primary" loading={busy} disabled={!canInstallMarketRelease({ busy, installedLoading, installedError, installation: releaseInstallation, unsupportedReasons: releaseUnsupported })} onClick={() => { if (release) requestInstall(release); }}>{releaseInstallation === "installed" ? "已安装" : releaseInstallation === "update" ? "更新此版本" : "安装此版本"}</Button>} width="min(760px, calc(100vw - 32px))">
             {release ? <div className="skill-market-preview" tabIndex={0} role="region" aria-label="技能详情内容">
                 <div className="skill-release-overview">
                     <dl className="skill-release-metadata">
@@ -387,7 +406,7 @@ export default function SkillMarketplace() {
                 </div>
             </div> : null}
         </AppModal>
-        <AppModal flush scrollBody className="skill-release-dialog" wrapClassName="skill-release-wrap" open={Boolean(publicDetail)} title={publicDetail?.name || "技能详情"} onCancel={() => setPublicDetail(null)} footer={<Button type="primary" loading={busy || Boolean(publicDetail && installingRelease === publicDetail.id)} disabled={installedLoading || publicDetailInstalled} onClick={() => { if (publicDetail) requestPublicInstall(publicDetail, true); }}>{publicDetailInstalled ? "已安装" : "安装此技能"}</Button>} width="min(760px, calc(100vw - 32px))">
+        <AppModal flush scrollBody className="skill-release-dialog" wrapClassName="skill-release-wrap" open={Boolean(publicDetail)} title={publicDetail?.name || "技能详情"} onCancel={() => setPublicDetail(null)} footer={<Button type="primary" loading={busy || Boolean(publicDetail && installingRelease === publicDetail.id)} disabled={installedLoading || publicDetailInstalled} onClick={() => { if (publicDetail) requestPublicInstall(publicDetail); }}>{publicDetailInstalled ? "已安装" : "安装此技能"}</Button>} width="min(760px, calc(100vw - 32px))">
             {publicDetail ? <div className="skill-market-preview" tabIndex={0} role="region" aria-label="公共技能详情内容">
                 <div className="skill-release-overview">
                     <dl className="skill-release-metadata">
@@ -440,14 +459,11 @@ export default function SkillMarketplace() {
         <SkillMarketInstallConfirmModal
             open={Boolean(pendingInstall)}
             request={pendingInstall?.request ?? null}
-            loading={busy || Boolean(installingRelease)}
-            onCancel={() => setPendingInstall(null)}
-            onConfirm={() => {
-                if (!pendingInstall) return;
-                const { onRun } = pendingInstall;
-                setPendingInstall(null);
-                onRun();
-            }}
+            loading={Boolean(installingRelease)}
+            verifying={Boolean(verifyId)}
+            error={installError}
+            onCancel={() => { if (!installing.current) closeInstall(); }}
+            onConfirm={() => { if (pendingInstall) return runInstall(pendingInstall); }}
         />
     </WorkspacePage>;
 }

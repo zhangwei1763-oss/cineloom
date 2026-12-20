@@ -153,4 +153,14 @@ func TestInstallPublicSkillViaGitHubRootAndSubdir(t *testing.T) {
 	if installed.SourceType != "github" || installed.SourceURL != "https://github.com/vercel-labs/agent-browser" || installed.SkillName != "浏览器自动化" {
 		t.Fatalf("unexpected installed skill: %+v", installed)
 	}
+	srv.Close() // A retry must work even offline and keep the original local ID.
+	again, err := s.InstallGitHubSkill("owner", SkillGitHubInstallRequest{URL: "https://github.com/Vercel-Labs/agent-browser.git", Subdir: "agent-browser", IsPrivate: true, AutoUpdate: true})
+	if err != nil || again.SkillID != installed.SkillID {
+		t.Fatalf("retry created a duplicate or needed network: %v", err)
+	}
+	list, err := s.Skills("owner", SkillListRequest{Scope: "mine", Page: 1, PageSize: 20})
+	if err != nil || len(list.Skills) != 1 || !list.Skills[0].IsAdded {
+		t.Fatalf("unexpected installed list: %v, %v", list, err)
+	}
+
 }
