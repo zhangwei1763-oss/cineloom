@@ -18,11 +18,14 @@ type CanvasProjectSelectionToolbarProps = {
     selectedNodes?: CanvasNodeData[];
     selectedVideoCount: number;
     mergingVideos: boolean;
+    runnableSelectedCount?: number;
+    runningSelection?: boolean;
     onAlign: (mode: CanvasAlignmentMode) => void;
     onArrange: (mode: "row" | "column" | "grid" | "flow") => void;
     onCreateStoryboard: () => void;
     onCreateReferenceGroup: () => void;
     onPackToFolder?: () => void;
+    onRunSelected?: () => void;
     onBatchConnect: () => void;
     onComposeContactSheet?: () => void;
     onMergeVideos: () => void;
@@ -30,12 +33,12 @@ type CanvasProjectSelectionToolbarProps = {
     onSaveWorkflow?: () => void;
 };
 
-export function CanvasProjectSelectionToolbar({ anchorRef, containerRef, count, selectedNodeIds, selectedNodes, selectedVideoCount, mergingVideos, onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onPackToFolder, onBatchConnect, onComposeContactSheet, onMergeVideos, onAskAssistant, onSaveWorkflow }: CanvasProjectSelectionToolbarProps) {
+export function CanvasProjectSelectionToolbar({ anchorRef, containerRef, count, selectedNodeIds, selectedNodes, selectedVideoCount, mergingVideos, runnableSelectedCount = 0, runningSelection = false, onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onPackToFolder, onRunSelected, onBatchConnect, onComposeContactSheet, onMergeVideos, onAskAssistant, onSaveWorkflow }: CanvasProjectSelectionToolbarProps) {
     usePluginSlot("canvas.toolbar.selection");
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
 
     const handlers = {
-        onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onPackToFolder, onBatchConnect, onComposeContactSheet, onMergeVideos, onAskAssistant, onSaveWorkflow,
+        onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onPackToFolder, onRunSelected, onBatchConnect, onComposeContactSheet, onMergeVideos, onAskAssistant, onSaveWorkflow,
     } as Partial<ToolbarHandlers> as ToolbarHandlers;
 
     const ctx: ToolContext = {
@@ -53,6 +56,8 @@ export function CanvasProjectSelectionToolbar({ anchorRef, containerRef, count, 
         extractingAudio: false,
         trimmingVideo: false,
         mergingVideos,
+        runnableSelectedCount,
+        runningSelection,
         addPanelOpen: false,
         appearancePanelOpen: false,
         settingsPanelOpen: false,

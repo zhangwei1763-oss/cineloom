@@ -1,4 +1,4 @@
-import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart, AlignHorizontalSpaceAround, AlignHorizontalSpaceBetween, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalSpaceAround, AlignVerticalSpaceBetween, Film, FolderPlus, FolderTree, Grid3X3, Images, LayoutTemplate, Link2, LoaderCircle, Sparkles, Workflow } from "lucide-react";
+import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart, AlignHorizontalSpaceAround, AlignHorizontalSpaceBetween, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalSpaceAround, AlignVerticalSpaceBetween, Film, FolderPlus, FolderTree, Grid3X3, Images, LayoutTemplate, Link2, LoaderCircle, Play, Sparkles, Workflow } from "lucide-react";
 
 import { canComposeSelectedImages, CONTACT_SHEET_TOOL_ID } from "@/lib/canvas/contact-sheet-selection";
 import { registerToolbarTools, type ToolDefinition } from "@/lib/canvas/tool-registry";
@@ -6,6 +6,18 @@ import { registerToolbarTools, type ToolDefinition } from "@/lib/canvas/tool-reg
 export const selectionToolbarTools: ToolDefinition[] = [
     { id: "selection-save-workflow", toolbar: "selection", category: "selection", label: "保存为工作流", icon: <Workflow />, defaultVisible: true, defaultOrder: 6, applicable: (ctx) => Boolean(ctx.handlers.onSaveWorkflow), run: (ctx) => ctx.handlers.onSaveWorkflow?.() },
     { id: "selection-ask-assistant", toolbar: "selection", category: "selection", label: "问助手", icon: <Sparkles />, defaultVisible: true, defaultOrder: 5, applicable: (ctx) => Boolean(ctx.handlers.onAskAssistant), run: (ctx) => ctx.handlers.onAskAssistant?.() },
+    {
+        id: "selection-run-selected",
+        toolbar: "selection",
+        category: "selection",
+        label: (ctx) => ctx.runningSelection ? "运行中..." : `运行选中 (${ctx.runnableSelectedCount ?? 0})`,
+        icon: (ctx) => ctx.runningSelection ? <LoaderCircle className="animate-spin" /> : <Play />,
+        defaultVisible: true,
+        defaultOrder: 8,
+        applicable: (ctx) => Boolean(ctx.handlers.onRunSelected) && (ctx.runnableSelectedCount ?? 0) > 0,
+        disabled: (ctx) => Boolean(ctx.runningSelection),
+        run: (ctx) => ctx.handlers.onRunSelected?.(),
+    },
     { id: "selection-align-left", toolbar: "selection", category: "layout", label: "左对齐", icon: <AlignHorizontalJustifyStart />, defaultVisible: true, defaultOrder: 10, run: (ctx) => ctx.handlers.onAlign("left") },
     { id: "selection-align-center-x", toolbar: "selection", category: "layout", label: "水平居中", icon: <AlignHorizontalJustifyCenter />, defaultVisible: true, defaultOrder: 20, run: (ctx) => ctx.handlers.onAlign("centerX") },
     { id: "selection-align-right", toolbar: "selection", category: "layout", label: "右对齐", icon: <AlignHorizontalJustifyEnd />, defaultVisible: true, defaultOrder: 30, run: (ctx) => ctx.handlers.onAlign("right") },

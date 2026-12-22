@@ -69,6 +69,7 @@ export type ToolbarHandlers = {
     onCreateStoryboard: () => void;
     onCreateReferenceGroup: () => void;
     onPackToFolder?: () => void;
+    onRunSelected?: () => void;
     onBatchConnect: () => void;
     onComposeContactSheet?: () => void;
     onMergeVideos: () => void;
@@ -135,6 +136,10 @@ export type ToolContext = {
     trimmingVideo: boolean;
     /** 合并视频中（多选工具栏用） */
     mergingVideos: boolean;
+    /** 选中节点中可运行的生成节点数（多选工具栏用） */
+    runnableSelectedCount?: number;
+    /** 正在按拓扑波次批量运行选中节点（多选工具栏用） */
+    runningSelection?: boolean;
     /** 主工具栏面板开关状态（仅主工具栏使用） */
     addPanelOpen: boolean;
     appearancePanelOpen: boolean;
