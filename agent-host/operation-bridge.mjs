@@ -22,10 +22,12 @@ const CANVAS_NODE_UPDATE = 'canvas.node.update';
 const REBASABLE_WRITES = new Set([
   'canvas.nodes.create',
   'canvas.edge.create',
+  'canvas.edges.create',
   CANVAS_NODE_UPDATE,
   'canvas.node.configure',
   'canvas.nodes.configure',
   'canvas.node.move',
+  'canvas.nodes.move',
   'canvas.video.extract_frames',
   'canvas.video.separate_audio',
   'canvas.media.upscale',
@@ -157,9 +159,11 @@ export function createOperationBridge({
           ? 185000
           : apiPath.startsWith('/ops/media.')
             ? 95000
-            : apiPath === '/assistant/runtime/tool-precheck'
-              ? 45000
-              : 30000;
+            : apiPath === '/ops/canvas.generation.propose'
+              ? 60000
+              : apiPath === '/assistant/runtime/tool-precheck'
+                ? 45000
+                : 30000;
     const combinedSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
     const headers = {
       'Content-Type': 'application/json',

@@ -17,7 +17,7 @@ func DefaultNamespaces() []Namespace {
 			Name:         "canvas",
 			Aliases:      []string{"画布", "节点", "连线", "视图", "聚焦", "3D", "导演台", "搭景", "运镜"},
 			Description:  "画布摘要、节点连线、3D 导演台搭景与运镜、界面视图控制与素材绑定",
-			Instructions: "先读 canvas.digest 或已知节点 canvas.nodes.get，仅在需要长正文/完整结构时读 canvas.get；操控 3D 导演台（搭景、摆道具/角色姿态、设机位与推拉摇移环绕运镜）用 canvas.director.scene.get / create / patch，调完后可用 canvas.ui.control(action=\"open_panel\", panel=\"director\") 展示或 action=\"capture_director_shot\" 抓拍当前机位图到画布审图；每次写操作携带预期 revision，外部客户端必须提供稳定 operationId。",
+			Instructions: "先读 canvas.digest 或已知节点 canvas.nodes.get，仅在需要长正文/完整结构时读 canvas.get；批量连线、删线与排布移位优先用 canvas.edges.create / canvas.edges.delete / canvas.nodes.move（单次推进版本）；操控 3D 导演台（搭景、摆道具/角色姿态、设机位与推拉摇移环绕运镜）用 canvas.director.scene.get / create / patch，调完后可用 canvas.ui.control(action=\"open_panel\", panel=\"director\") 展示或 action=\"capture_director_shot\" 抓拍当前机位图到画布审图；每次写操作携带预期 revision，外部客户端必须提供稳定 operationId。",
 		},
 		{
 			Name:         "storyboard",

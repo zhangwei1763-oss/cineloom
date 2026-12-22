@@ -63,7 +63,14 @@ export function assistantActionLabel(tool: string | undefined): string {
         case "canvas.timeline.update":
             return "修改时间线";
         case "canvas.edge.create":
+        case "canvas.edges.create":
             return "连线";
+        case "canvas.edge.delete":
+        case "canvas.edges.delete":
+            return "移除连线";
+        case "canvas.node.move":
+        case "canvas.nodes.move":
+            return "调整节点位置";
         case "canvas.get":
         case "canvas.search":
             return "读取画布";
@@ -583,6 +590,12 @@ function assistantActionTarget(call: AgentToolCall): string | null {
             return "timeline";
         case "canvas.edge.create":
             return `edge:${String(args.fromNodeId ?? "")}>${String(args.toNodeId ?? "")}`;
+        case "canvas.edges.create":
+            return "edges:create";
+        case "canvas.edges.delete":
+            return "edges:delete";
+        case "canvas.nodes.move":
+            return "nodes:move";
         case "canvas.nodes.create":
             // 模型重试新建时常会调整标题或数量：之后任何一次新建成功都算这一步已完成。
             return "create";
