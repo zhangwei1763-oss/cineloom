@@ -18,7 +18,15 @@ export function seedanceOutputWarning(inputJson: string | undefined, width?: num
         const videoCount = parameters?.videoCount ?? videos.length;
         const audioCount = parameters?.audioCount ?? audios.length;
         const firstFrame = operation !== "reference_to_video" && (explicitFrame || (imageCount > 0 && imageCount <= 2 && !videoCount && !audioCount));
-        const videoCapability = input.config?.capabilityConfig?.video ?? /(?:seedance-2[.-]5|seedance-2-5)/i.test(model);
+        const hasDeclaredConstraints = typeof parameters?.taskTypeConstraints === "boolean" || typeof parameters?.frameRatioAdaptive === "boolean";
+        const videoCapability =
+            input.config?.capabilityConfig?.video ??
+            (hasDeclaredConstraints
+                ? {
+                      ...(typeof parameters?.taskTypeConstraints === "boolean" ? { taskTypeConstraints: parameters.taskTypeConstraints } : {}),
+                      ...(typeof parameters?.frameRatioAdaptive === "boolean" ? { frameRatioAdaptive: parameters.frameRatioAdaptive } : {}),
+                  }
+                : /(?:seedance-2[.-]5|seedance-2-5)/i.test(model));
         const { ratio } = seedanceTaskOptions(videoCapability, String(parameters?.size || input.config?.size || ""), 5, firstFrame ? ["first_frame"] : [], videoCount, operation);
         const match = /^(\d+):(\d+)$/.exec(ratio);
         if (!match || Number(match[2]) <= 0) return undefined;

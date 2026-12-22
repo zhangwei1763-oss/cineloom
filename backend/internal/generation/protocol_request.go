@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -98,8 +99,26 @@ func ProtocolRequestFromInput(input Input) protocol.GenerationRequest {
 			request.Extra["webSearch"] = true
 			request.Extra["tools"] = []map[string]any{{"type": "web_search"}}
 		}
-		if input.VideoCapability != nil && input.VideoCapability.TaskTypeConstraints {
+		taskTypeConstraints := input.VideoCapability != nil && input.VideoCapability.TaskTypeConstraints
+		if taskTypeConstraints {
 			request.Extra["taskTypeConstraints"] = true
+		}
+		if frameAdaptive, explicit := videoCapabilityFrameRatioAdaptive(input); explicit {
+			request.Extra["frameRatioAdaptive"] = frameAdaptive
+		}
+		if videoLocksFrameRatioEnabled(input) {
+			profile := input.VideoCapability
+			if profile == nil && input.Config.CapabilityConfig != nil {
+				profile = input.Config.CapabilityConfig.Video
+			}
+			if !taskTypeConstraints && profile != nil && len(profile.Ratios) > 0 && !slices.Contains(profile.Ratios, "adaptive") {
+				request.Extra["omitLockedAspectRatio"] = true
+			}
+			if request.Operation == "" && profile != nil && !(profile.PreferReferenceMode != nil && *profile.PreferReferenceMode) &&
+				len(input.ReferenceImages) > 0 && len(input.ReferenceImages) <= 2 && len(input.ReferenceVideos) == 0 && len(input.ReferenceAudios) == 0 &&
+				slices.Contains(profile.Operations, "image_to_video") {
+				request.Extra["inferredImageToVideoFrame"] = true
+			}
 		}
 	}
 	if input.Mode == "image" && input.ImageCapability != nil && input.ImageCapability.SequentialGeneration.Supported {
@@ -164,7 +183,7 @@ func ProtocolRequestFromInput(input Input) protocol.GenerationRequest {
 	applyImageResponseFormatOption(&request, input)
 	applyImageProtocolOptions(&request, input)
 	if input.Mode == "video" {
-		if usesSeedanceTaskOptions(input.Config) || (input.VideoCapability != nil && input.VideoCapability.TaskTypeConstraints) {
+		if usesSeedanceTaskOptions(input.Config) || videoTaskTypeConstraintsEnabled(input) || videoLocksFrameRatioEnabled(input) {
 			request = protocol.NormalizeSeedanceTaskOptions(request)
 		} else if request.Extra["draft"] == true || request.Extra["draft_task_id"] != nil {
 			request = protocol.NormalizeVideoDraftTaskOptions(request)

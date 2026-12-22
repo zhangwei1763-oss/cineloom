@@ -67,6 +67,7 @@ export type VideoCapabilityConfig = {
     };
     durationSupported?: boolean;
     taskTypeConstraints?: boolean;
+    frameRatioAdaptive?: boolean;
     middleFrame?: boolean;
     referenceOrder?: boolean;
     preferReferenceMode?: boolean;
@@ -301,6 +302,10 @@ export function sanitizeServerVideoCapability(value: unknown): VideoCapabilityCo
         if (typeof object.taskTypeConstraints !== "boolean") return null;
         video.taskTypeConstraints = object.taskTypeConstraints;
     }
+    if ("frameRatioAdaptive" in object && object.frameRatioAdaptive !== undefined) {
+        if (typeof object.frameRatioAdaptive !== "boolean") return null;
+        video.frameRatioAdaptive = object.frameRatioAdaptive;
+    }
     if ("middleFrame" in object && object.middleFrame !== undefined) {
         if (typeof object.middleFrame !== "boolean") return null;
         video.middleFrame = object.middleFrame;
@@ -339,10 +344,16 @@ export function sanitizeServerVideoCapability(value: unknown): VideoCapabilityCo
     return video;
 }
 
-export function videoSupportsTaskTypeConstraints(video?: VideoCapabilityConfig | null): boolean {
+export function videoSupportsTaskTypeConstraints(video?: Pick<VideoCapabilityConfig, "taskTypeConstraints" | "operations"> | null): boolean {
     if (!video) return false;
     if (typeof video.taskTypeConstraints === "boolean") return video.taskTypeConstraints;
     return Boolean(video.operations?.includes("inpaint") || video.operations?.includes("extend"));
+}
+
+export function videoLocksFrameRatio(video?: Pick<VideoCapabilityConfig, "frameRatioAdaptive" | "taskTypeConstraints" | "operations"> | null): boolean {
+    if (!video) return false;
+    if (video.frameRatioAdaptive !== undefined) return video.frameRatioAdaptive;
+    return videoSupportsTaskTypeConstraints(video);
 }
 
 export function videoSupportsAdvancedControls(video?: VideoCapabilityConfig | null): boolean {

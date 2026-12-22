@@ -463,8 +463,50 @@ func SeedanceTaskImageRole(input Input, image Media) string {
 	return role
 }
 
+func videoTaskTypeConstraintsEnabled(input Input) bool {
+	if input.VideoCapability != nil {
+		return input.VideoCapability.TaskTypeConstraints
+	}
+	if input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Video != nil {
+		return input.Config.CapabilityConfig.Video.TaskTypeConstraints
+	}
+	return modelcatalog.IsSeedance25Model(input.Config.Model)
+}
+
+func videoCapabilityFrameRatioAdaptive(input Input) (bool, bool) {
+	if input.VideoCapability != nil && input.VideoCapability.FrameRatioAdaptive != nil {
+		return *input.VideoCapability.FrameRatioAdaptive, true
+	}
+	if input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Video != nil && input.Config.CapabilityConfig.Video.FrameRatioAdaptive != nil {
+		return *input.Config.CapabilityConfig.Video.FrameRatioAdaptive, true
+	}
+	return false, false
+}
+
+func videoLocksFrameRatioEnabled(input Input) bool {
+	if value, explicit := videoCapabilityFrameRatioAdaptive(input); explicit {
+		return value
+	}
+	return videoTaskTypeConstraintsEnabled(input)
+}
+
 func SeedanceTaskOptions(input Input) protocol.GenerationRequest {
-	r := protocol.GenerationRequest{Model: input.Config.Model, AspectRatio: NormalizeSeedanceRatio(input.Config.Size), Duration: NormalizeSeedanceDuration(input.Config.VideoSeconds), Operation: metadataString(input.Metadata, "videoEditOperation")}
+	r := protocol.GenerationRequest{
+		Model:       input.Config.Model,
+		AspectRatio: NormalizeSeedanceRatio(input.Config.Size),
+		Duration:    NormalizeSeedanceDuration(input.Config.VideoSeconds),
+		Operation:   metadataString(input.Metadata, "videoEditOperation"),
+		Extra:       map[string]any{},
+	}
+	if videoTaskTypeConstraintsEnabled(input) {
+		r.Extra["taskTypeConstraints"] = true
+	}
+	if frameAdaptive, explicit := videoCapabilityFrameRatioAdaptive(input); explicit {
+		r.Extra["frameRatioAdaptive"] = frameAdaptive
+	}
+	if len(r.Extra) == 0 {
+		r.Extra = nil
+	}
 	for _, image := range input.ReferenceImages {
 		r.Images = append(r.Images, protocol.MediaReference{Role: SeedanceTaskImageRole(input, image)})
 	}

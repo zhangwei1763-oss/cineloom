@@ -284,6 +284,16 @@ func PublicTaskInputJSON(raw string) string {
 		if u != nil {
 			host = strings.ToLower(u.Hostname())
 		}
+		if capCfg, ok := config["capabilityConfig"].(map[string]any); ok {
+			if videoCfg, ok := capCfg["video"].(map[string]any); ok {
+				if constrained, ok := videoCfg["taskTypeConstraints"].(bool); ok {
+					parameters["taskTypeConstraints"] = constrained
+				}
+				if frameAdaptive, ok := videoCfg["frameRatioAdaptive"].(bool); ok {
+					parameters["frameRatioAdaptive"] = frameAdaptive
+				}
+			}
+		}
 		parameters["affectedChannel"] = config["credentialRef"] == "beeftv" || channelurl.IsBeefTVHost(host)
 		public["videoParameters"] = parameters
 	}
