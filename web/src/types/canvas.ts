@@ -700,6 +700,14 @@ export type CanvasNodeMetadata = {
         maskStorageKey?: string;
         editMode?: "provider-mask" | "local-composite";
     };
+    /** 像素级矩形局部重绘选区（0–1 归一化坐标），与后端 beeftv#959 maskRegion 契约对齐。 */
+    maskRegion?: {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        featherPx?: number;
+    };
     portraitTexture?: PortraitTextureSettings;
     /** AI 审美批改节点只保存当前报告和输入指纹，不保存图片二进制。 */
     artCritique?: ArtCritiqueNodeState;

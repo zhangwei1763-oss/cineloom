@@ -65,4 +65,34 @@ describe("collectRunnableRegionPlan", () => {
         expect(plan.totalCount).toBe(3);
         expect(plan.waves).toEqual([["n1", "n2"], ["n3"]]);
     });
+
+    test("resolves CanvasNodeType.Config generator nodes using generationMode", () => {
+        const nodes: CanvasNodeData[] = [
+            makeNode("cfg-img", CanvasNodeType.Config, 100, { parentId: undefined, metadata: { prompt: "生成主角定妆照" } }),
+            makeNode("cfg-vid", CanvasNodeType.Config, 420, { parentId: undefined, metadata: { generationMode: "video", prompt: "让主角转身" } }),
+        ];
+        const connections: CanvasConnection[] = [
+            { id: "c1", fromNodeId: "cfg-img", toNodeId: "cfg-vid" },
+        ];
+        const plan = collectRunnableNodesPlan(["cfg-img", "cfg-vid"], nodes, connections);
+        expect(plan.totalCount).toBe(2);
+        expect(plan.waves).toEqual([["cfg-img"], ["cfg-vid"]]);
+    });
+
+    test("cycle breaking picks from source SCC so downstream nodes never run before cyclic dependencies", () => {
+        // C is positioned leftmost (x=50), but depends on cycle A <-> B
+        const nodes: CanvasNodeData[] = [
+            makeNode("c", CanvasNodeType.Video, 50, { parentId: undefined, metadata: { prompt: "C downstream" } }),
+            makeNode("a", CanvasNodeType.Image, 300, { parentId: undefined, metadata: { prompt: "A cycle" } }),
+            makeNode("b", CanvasNodeType.Image, 600, { parentId: undefined, metadata: { prompt: "B cycle" } }),
+        ];
+        const connections: CanvasConnection[] = [
+            { id: "c1", fromNodeId: "a", toNodeId: "b" },
+            { id: "c2", fromNodeId: "b", toNodeId: "a" },
+            { id: "c3", fromNodeId: "b", toNodeId: "c" },
+        ];
+        const plan = collectRunnableNodesPlan(["a", "b", "c"], nodes, connections);
+        expect(plan.runnableNodeIds).toEqual(["a", "b", "c"]);
+        expect(plan.waves).toEqual([["a"], ["b"], ["c"]]);
+    });
 });

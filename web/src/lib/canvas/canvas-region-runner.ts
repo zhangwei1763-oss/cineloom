@@ -13,6 +13,11 @@ export function resolveRegionNodeGenerationMode(node: CanvasNodeData): CanvasGen
     if (node.type === CanvasNodeType.Video) return "video";
     if (node.type === CanvasNodeType.Audio) return "audio";
     if (node.type === CanvasNodeType.Text) return "text";
+    if (node.type === CanvasNodeType.Config) {
+        return node.metadata?.generationMode === "video" || node.metadata?.generationMode === "audio"
+            ? node.metadata.generationMode
+            : "image";
+    }
     return null;
 }
 
@@ -83,9 +88,72 @@ export function collectRunnableNodesPlan(
             return na.position.x - nb.position.x || na.position.y - nb.position.y;
         });
 
+    const selectCycleBreaker = (): string => {
+        // Compute strongly connected components (Tarjan) over `remaining` so we only break
+        // a source SCC (no incoming edge from another remaining SCC). This guarantees a
+        // downstream acyclic node like C in `A <-> B -> C` never runs before A and B.
+        let index = 0;
+        const indices = new Map<string, number>();
+        const lowlink = new Map<string, number>();
+        const onStack = new Set<string>();
+        const stack: string[] = [];
+        const sccs: string[][] = [];
+
+        const strongConnect = (v: string) => {
+            indices.set(v, index);
+            lowlink.set(v, index);
+            index += 1;
+            stack.push(v);
+            onStack.add(v);
+
+            for (const w of outgoing.get(v) || []) {
+                if (!remaining.has(w)) continue;
+                if (!indices.has(w)) {
+                    strongConnect(w);
+                    lowlink.set(v, Math.min(lowlink.get(v)!, lowlink.get(w)!));
+                } else if (onStack.has(w)) {
+                    lowlink.set(v, Math.min(lowlink.get(v)!, indices.get(w)!));
+                }
+            }
+
+            if (lowlink.get(v) === indices.get(v)) {
+                const component: string[] = [];
+                while (stack.length > 0) {
+                    const w = stack.pop()!;
+                    onStack.delete(w);
+                    component.push(w);
+                    if (w === v) break;
+                }
+                sccs.push(component);
+            }
+        };
+
+        for (const id of remaining) {
+            if (!indices.has(id)) strongConnect(id);
+        }
+
+        const nodeToScc = new Map<string, number>();
+        sccs.forEach((component, idx) => component.forEach((id) => nodeToScc.set(id, idx)));
+        const sccHasExternalIncoming = new Array<boolean>(sccs.length).fill(false);
+        for (const fromId of remaining) {
+            const fromScc = nodeToScc.get(fromId)!;
+            for (const toId of outgoing.get(fromId) || []) {
+                if (!remaining.has(toId)) continue;
+                const toScc = nodeToScc.get(toId)!;
+                if (fromScc !== toScc) sccHasExternalIncoming[toScc] = true;
+            }
+        }
+
+        const sourceCandidates: string[] = [];
+        sccs.forEach((component, idx) => {
+            if (!sccHasExternalIncoming[idx]) sourceCandidates.push(...component);
+        });
+        return sortByReadingOrder(sourceCandidates.length > 0 ? sourceCandidates : [...remaining])[0];
+    };
+
     while (remaining.size > 0) {
         const ready = sortByReadingOrder([...remaining].filter((id) => (inDegree.get(id) || 0) === 0));
-        const wave = ready.length > 0 ? ready : [sortByReadingOrder([...remaining])[0]];
+        const wave = ready.length > 0 ? ready : [selectCycleBreaker()];
         waves.push(wave);
         for (const id of wave) {
             remaining.delete(id);

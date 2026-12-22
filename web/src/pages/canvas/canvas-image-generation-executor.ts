@@ -234,6 +234,11 @@ export async function executeImageGeneration({
     let representativeFailure: GenerationFailureMetadata | undefined;
     let abandoned = false;
     let saveFailureMessage: string | undefined;
+    const maskRegion = sourceNode?.metadata?.maskRegion;
+    if (maskRegion && referenceImages.length !== 1) {
+        throw new Error("局部重绘（maskRegion）需要恰好一张参考原图");
+    }
+    const maskRegionMetadata = maskRegion ? { maskRegion } : {};
     const nativeTasks = new Map<number, Promise<GenerationTask>>();
     let nativeBindTail = Promise.resolve();
     await Promise.all(
@@ -254,7 +259,7 @@ export async function executeImageGeneration({
                                 mode: "image", resolveReferenceLinks, prompt: effectivePrompt,
                                 config: { ...generationConfig, count: String(nativeOutputCount) }, referenceImages,
                                 signal: controller.signal,
-                                metadata: { sourceNodeId: nodeId, ...taskContext, outputNodeIds: batchTargets, resolvedCharacterVersions: generationContext.resolvedCharacterVersions, promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation, promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables, ...styleMetadata, ...skillMetadata },
+                                metadata: { sourceNodeId: nodeId, ...taskContext, outputNodeIds: batchTargets, resolvedCharacterVersions: generationContext.resolvedCharacterVersions, promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation, promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables, ...maskRegionMetadata, ...styleMetadata, ...skillMetadata },
                             },
                             {
                                 bindTask: (task) => [...(batchIndex === 0 ? [rootId] : []), ...batchTargets].forEach((id) => bindGenerationTask(id, task)),
@@ -294,6 +299,7 @@ export async function executeImageGeneration({
                                 resolvedCharacterVersions: generationContext.resolvedCharacterVersions,
                                 promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
                                 promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
+                                ...maskRegionMetadata,
                                 ...styleMetadata,
                                 ...skillMetadata,
                             },

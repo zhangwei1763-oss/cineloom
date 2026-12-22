@@ -573,6 +573,11 @@ export function useCanvasGenerationRetry({
                     return;
                 }
 
+                const maskRegion = node.metadata?.maskRegion ?? sourceNode.metadata?.maskRegion;
+                const retryReferenceImages = useReferenceImages ? retryImages : [];
+                if (maskRegion && retryReferenceImages.length !== 1) {
+                    throw new Error("局部重绘（maskRegion）需要恰好一张参考原图");
+                }
                 const generationMetadata = buildImageGenerationMetadata(useReferenceImages ? "edit" : "generation", generationConfig, 1, retryImages);
                 setNodes((current) =>
                     current.map((item) =>
@@ -587,7 +592,7 @@ export function useCanvasGenerationRetry({
                     mode: "image",
                     prompt: mediaPrompt,
                     config: generationConfig,
-                    referenceImages: useReferenceImages ? retryImages : [],
+                    referenceImages: retryReferenceImages,
                     signal: controller.signal,
                     metadata: {
                         retry: true,
@@ -595,6 +600,7 @@ export function useCanvasGenerationRetry({
                         resolvedCharacterVersions: context?.resolvedCharacterVersions || [],
                         promptTemplateOperation: node.metadata?.promptTemplateOperation,
                         promptTemplateVariables: node.metadata?.promptTemplateVariables,
+                        ...(maskRegion ? { maskRegion } : {}),
                         ...styleMetadata,
                         ...skillMetadata,
                     },

@@ -18,7 +18,7 @@ import { buildCanvasVideoRetake, canvasVideoRetakeModel } from "@/lib/canvas/can
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { taskStopActionKind } from "@/lib/task-outcome";
 
-import { collectRunnableNodesPlan, collectRunnableRegionPlan, resolveRegionNodeGenerationMode, resolveRegionNodePrompt, type RegionRunPlan } from "@/lib/canvas/canvas-region-runner";
+import { collectRunnableNodesPlan, resolveRegionNodeGenerationMode, resolveRegionNodePrompt, type RegionRunPlan } from "@/lib/canvas/canvas-region-runner";
 import { promoteLegacyBatchTableSize } from "@/lib/canvas/canvas-batch-table";
 import { persistCanvasDocument } from "@/services/local-workspace-repository";
 import { cancelGenerationTask, type GenerationTask } from "@/services/api/task-center";
@@ -46,7 +46,7 @@ import { readOwnedCanvasNodes, useCanvasOwnerLifetime } from "./canvas-owner-epo
 import { useCanvasBatchTable } from "./use-canvas-batch-table";
 import { useCanvasGeneration } from "./use-canvas-generation";
 import { useCanvasGenerationBatches } from "./use-canvas-generation-batches";
-import { useCanvasGenerationExecutor } from "./use-canvas-generation-executor";
+import { useCanvasGenerationExecutor, type CanvasNodeGenerationOutcome } from "./use-canvas-generation-executor";
 import { useCanvasGenerationRetry } from "./use-canvas-generation-retry";
 import { useCanvasStoryboard } from "./use-canvas-storyboard";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
@@ -649,39 +649,42 @@ export function useCanvasGenerationOrchestration({
     );
 
     const [runningRegionId, setRunningRegionId] = useState<string | null>(null);
+    const runningRegionRef = useRef<string | null>(null);
     const executePlannedNodes = useCallback(
         async (plan: RegionRunPlan, runKey: string, confirmTitle: string, emptyHint: string) => {
-            if (readOnly || runningRegionId) return;
+            if (readOnly || runningRegionRef.current) return;
             if (plan.totalCount === 0) {
                 message.info(emptyHint);
                 return;
             }
             const owner = lifetime.capture(projectId);
             const isCurrent = () => lifetime.matches(owner, projectIdRef.current);
-            if (plan.totalCount > 1) {
-                const controller = new AbortController();
-                const detachInvalidate = lifetime.onInvalidate?.(() => controller.abort()) ?? (() => {});
-                let ok = false;
-                try {
-                    ok = await confirmCanvasGeneration(
-                        (callbacks) =>
-                            modal.confirm({
-                                ...canvasTaskConfirmation,
-                                title: confirmTitle,
-                                content: `将按连线顺序分 ${plan.waves.length} 批运行 ${plan.totalCount} 个生成节点（按各节点当前模型配置计费）。`,
-                                okText: `开始运行 (${plan.totalCount})`,
-                                cancelText: "取消",
-                                ...callbacks,
-                            }),
-                        controller.signal,
-                    );
-                } finally {
-                    detachInvalidate();
-                }
-                if (!ok || !isCurrent()) return;
-            }
+            runningRegionRef.current = runKey;
             setRunningRegionId(runKey);
             try {
+                if (plan.totalCount > 1) {
+                    const controller = new AbortController();
+                    const detachInvalidate = lifetime.onInvalidate?.(() => controller.abort()) ?? (() => {});
+                    let ok = false;
+                    try {
+                        ok = await confirmCanvasGeneration(
+                            (callbacks) =>
+                                modal.confirm({
+                                    ...canvasTaskConfirmation,
+                                    title: confirmTitle,
+                                    content: `将按连线顺序分 ${plan.waves.length} 批运行 ${plan.totalCount} 个生成节点（按各节点当前模型配置计费）。`,
+                                    okText: `开始运行 (${plan.totalCount})`,
+                                    cancelText: "取消",
+                                    ...callbacks,
+                                }),
+                            controller.signal,
+                        );
+                    } finally {
+                        detachInvalidate();
+                    }
+                    if (!ok || !isCurrent()) return;
+                }
+                const MAX_WAVE_CONCURRENCY = 3;
                 const failedIds = new Set<string>();
                 for (const wave of plan.waves) {
                     if (!isCurrent()) break;
@@ -696,18 +699,36 @@ export function useCanvasGenerationOrchestration({
                         return true;
                     });
                     if (waveCandidates.length === 0) break;
+                    let cursor = 0;
+                    const workerCount = Math.min(MAX_WAVE_CONCURRENCY, waveCandidates.length);
                     await Promise.all(
-                        waveCandidates.map(async (nodeId) => {
-                            if (!isCurrent()) return;
-                            const live = nodesRef.current.find((n) => n.id === nodeId);
-                            if (!live) return;
-                            const mode = resolveRegionNodeGenerationMode(live);
-                            if (!mode) return;
-                            await handleGenerateNode(nodeId, mode, resolveRegionNodePrompt(live), { rememberVideoDefaults: true });
-                            if (!isCurrent()) return;
-                            const settled = nodesRef.current.find((n) => n.id === nodeId);
-                            if (settled?.metadata?.status === "error") {
-                                failedIds.add(nodeId);
+                        Array.from({ length: workerCount }, async () => {
+                            while (cursor < waveCandidates.length && isCurrent()) {
+                                const nodeId = waveCandidates[cursor++];
+                                const live = nodesRef.current.find((n) => n.id === nodeId);
+                                if (!live) {
+                                    failedIds.add(nodeId);
+                                    continue;
+                                }
+                                const mode = resolveRegionNodeGenerationMode(live);
+                                if (!mode) {
+                                    failedIds.add(nodeId);
+                                    continue;
+                                }
+                                const attempt: { outcome: CanvasNodeGenerationOutcome } = { outcome: "failed" };
+                                try {
+                                    await handleGenerateNode(nodeId, mode, resolveRegionNodePrompt(live), {
+                                        rememberVideoDefaults: true,
+                                        onAttemptOutcome: (nextOutcome) => {
+                                            attempt.outcome = nextOutcome;
+                                        },
+                                    });
+                                } catch {
+                                    attempt.outcome = "failed";
+                                }
+                                if (attempt.outcome !== "success") {
+                                    failedIds.add(nodeId);
+                                }
                             }
                         }),
                     );
@@ -716,24 +737,11 @@ export function useCanvasGenerationOrchestration({
                     message.warning("部分上游节点未生成成功，已自动跳过下游节点以避免无效扣费");
                 }
             } finally {
+                if (runningRegionRef.current === runKey) runningRegionRef.current = null;
                 setRunningRegionId((current) => (current === runKey ? null : current));
             }
         },
-        [connectionsRef, handleGenerateNode, lifetime, message, modal, nodesRef, projectId, readOnly, runningRegionId],
-    );
-
-    const runRegionNodes = useCallback(
-        async (regionId: string) => {
-            const region = nodesRef.current.find((node) => node.id === regionId);
-            const plan = collectRunnableRegionPlan(regionId, nodesRef.current, connectionsRef.current);
-            await executePlannedNodes(
-                plan,
-                regionId,
-                `运行分组「${region?.title || "未命名分组"}」？`,
-                "当前分组内没有可运行的生成节点",
-            );
-        },
-        [connectionsRef, executePlannedNodes, nodesRef],
+        [connectionsRef, handleGenerateNode, lifetime, message, modal, nodesRef, projectId, readOnly],
     );
 
     const runSelectedNodes = useCallback(
@@ -751,7 +759,6 @@ export function useCanvasGenerationOrchestration({
 
     return {
         runningRegionId,
-        runRegionNodes,
         runSelectedNodes,
         applyGenerationTaskResult,
         bindGenerationTask,

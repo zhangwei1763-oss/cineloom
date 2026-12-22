@@ -70,6 +70,8 @@ const NODE_STATUS_LOADING = "loading" as const;
 const NODE_STATUS_SUCCESS = "success" as const;
 const NODE_STATUS_ERROR = "error" as const;
 
+export type CanvasNodeGenerationOutcome = "success" | "failed" | "cancelled" | "blocked" | "skipped";
+
 export type CanvasNodeGenerationOptions = {
     rememberVideoDefaults?: boolean;
     confirmedModelKey?: string;
@@ -83,6 +85,8 @@ export type CanvasNodeGenerationOptions = {
     onTaskUpdate?: (task: GenerationTask) => void;
     onSubmissionPlan?: (manifest: import("@/services/api/assistant-continuation").AssistantSubmissionManifest) => Promise<void>;
     skipDuplicateConfirmation?: boolean;
+    /** 明确回报本次尝试终态，供多选波次运行等编排器决定是否放行下游节点。 */
+    onAttemptOutcome?: (outcome: CanvasNodeGenerationOutcome) => void;
 };
 
 export function useCanvasGenerationExecutor({
@@ -134,6 +138,7 @@ export function useCanvasGenerationExecutor({
                               ? getLiveProjectId() === projectId
                               : true;
                     let stage = "validation";
+                    let attemptOutcome: CanvasNodeGenerationOutcome = "skipped";
                     const attemptId = createClientId();
                     let preparing = false;
                     let preparationProgress: ReturnType<typeof startOperation> | undefined;
@@ -186,6 +191,7 @@ export function useCanvasGenerationExecutor({
                         const pendingSubmissions = nodesRef.current.filter((node) => (node.id === nodeId || node.metadata?.generatedFromNodeId === nodeId) && ["submitting", "unknown"].includes(node.metadata?.generationSubmissionState || ""));
                         if (pendingSubmissions.length) {
                             startGenerationRequest(nodeId, nodeId, nodeId, controller);
+                            let allPendingRecovered = true;
                             for (const target of pendingSubmissions) {
                                 const taskId = target.metadata?.taskId;
                                 const operationId = target.metadata?.taskClientOperationId;
@@ -195,6 +201,7 @@ export function useCanvasGenerationExecutor({
                                     : await findGenerationTaskByOperation(operationId!, projectId, controller.signal);
                                 controller.signal.throwIfAborted();
                                 if (!task) {
+                                    allPendingRecovered = false;
                                     const warningText = "尚未查到上次提交的任务，请稍后再查询，暂勿重新生成";
                                     setPreflightNotice(warningText);
                                     message.warning(warningText);
@@ -205,12 +212,15 @@ export function useCanvasGenerationExecutor({
                                 const completed = await waitForGenerationTask(task.id, { signal: controller.signal, initialTask: task, onTaskUpdate: (update) => bindGenerationTask(target.id, update) });
                                 controller.signal.throwIfAborted();
                                 await applyGenerationTaskResult(target.id, completed);
+                                if (completed.status !== "succeeded") allPendingRecovered = false;
                             }
+                            attemptOutcome = allPendingRecovered ? "success" : "failed";
                             return;
                         }
                         const liveNode = nodesRef.current.find((node) => node.id === nodeId);
                         const guardNode = liveNode ?? sourceNode;
                         if (mode === "image" && (canvasNodeHasPendingOutcomeResult(guardNode, nodesRef.current) || canvasNodeHasPendingOutcomeResult(sourceNode, inputNodes))) {
+                            attemptOutcome = "blocked";
                             diagnostic("generation_pending_result", "warning");
                             const pendingText = canvasImagePendingResultMessage(guardNode, nodesRef.current);
                             setPreflightNotice(pendingText);
@@ -218,11 +228,13 @@ export function useCanvasGenerationExecutor({
                             return;
                         }
                         if (isCanvasNodeGenerating(liveNode)) {
+                            attemptOutcome = "blocked";
                             diagnostic("generation_task_active", "warning");
                             message.info("该节点的生成任务仍在进行中，请等待完成后再生成");
                             return;
                         }
                         if (isNodeRegenerateBlocked(guardNode?.metadata) || isNodeRegenerateBlocked(sourceNode?.metadata)) {
+                            attemptOutcome = "blocked";
                             diagnostic("generation_retry_blocked", "warning");
                             const blockedMeta = isNodeRegenerateBlocked(guardNode?.metadata) ? guardNode?.metadata : sourceNode?.metadata;
                             const blockedText = blockedMeta?.errorDetails || taskOutcomeCopy(readNodeTaskOutcome(blockedMeta)).message;
@@ -231,6 +243,7 @@ export function useCanvasGenerationExecutor({
                             return;
                         }
                         if (sourceNode?.type === CanvasNodeType.Video && sourceNode.metadata?.videoEditOperation === "concat") {
+                            attemptOutcome = "blocked";
                             diagnostic("generation_concat_source", "warning");
                             const concatText = "合并成片节点不直接重新生成，请重新选择源视频合并";
                             setPreflightNotice(concatText);
@@ -656,9 +669,14 @@ export function useCanvasGenerationExecutor({
                             }
                             else if (mode === "audio") await executeAudioGeneration(execution);
                             else await executeTextGeneration(execution);
+                            attemptOutcome = "success";
                             emitPluginEvent("generation.completed", { nodeId, nodeType: mode });
                         } catch (error) {
-                            if (isGenerationCanceled(error) || isCanvasLeaveAbort(controller.signal) || (isActiveProject && !isActiveProject())) return;
+                            if (isGenerationCanceled(error) || isCanvasLeaveAbort(controller.signal) || (isActiveProject && !isActiveProject())) {
+                                attemptOutcome = "cancelled";
+                                return;
+                            }
+                            attemptOutcome = "failed";
                             const failure = canvasGenerationFailureMetadata(error, { ...generationContext, mode });
                             emitPluginEvent("generation.failed", { nodeId, nodeType: mode, error: failure.errorDetails });
                             if (options?.waitForTaskCapacity && isGenerationTaskCapacityError(error)) {
@@ -700,8 +718,10 @@ export function useCanvasGenerationExecutor({
                             );
                         }
                     } catch (error) {
+                        attemptOutcome = controller.signal.aborted || isGenerationCanceled(error) ? "cancelled" : "failed";
                         reportError(error);
                     } finally {
+                        options?.onAttemptOutcome?.(attemptOutcome);
                         diagnostic(controller.signal.aborted ? "generation_submission_aborted" : "generation_submission_finished");
                         message.destroy(preparationMessageKey);
                         finishGenerationRequest(nodeId, controller);
@@ -710,6 +730,7 @@ export function useCanvasGenerationExecutor({
                     }
                 },
                 () => {
+                    options?.onAttemptOutcome?.("blocked");
                     recordDiagnosticEvent({ category: "action", level: "warning", code: "generation_duplicate_click", canvasId: projectId, message: "该节点已有生成请求正在提交或执行" });
                     message.info({ key: `canvas-generation-submission-${nodeId}`, content: "该节点已有生成请求正在提交或执行，请勿重复点击" });
                 },
