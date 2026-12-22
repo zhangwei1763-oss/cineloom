@@ -514,6 +514,7 @@ func ClassifyText(raw string) Failure {
 			specializeModeration(&failure, fields)
 			specializeThinkingToolChoice(&failure, fields)
 			specializeDurationRange(&failure, fields)
+			specializeUnsupportedParameter(&failure, fields)
 			specializeMediaConstraints(&failure, fields)
 			specializeMuseQuota(&failure, fields)
 			if failure.Category != CategoryInvalidParams || failure.Reason != "" {
@@ -530,6 +531,7 @@ func ClassifyText(raw string) Failure {
 			specializeModeration(&failure, fields)
 			specializeThinkingToolChoice(&failure, fields)
 			specializeDurationRange(&failure, fields)
+			specializeUnsupportedParameter(&failure, fields)
 			specializeMediaConstraints(&failure, fields)
 			specializeMuseQuota(&failure, fields)
 			if failure.Reason != "" {
@@ -584,6 +586,7 @@ func ClassifyText(raw string) Failure {
 		specializeModeration(&failure, extractedFields{Message: text})
 		specializeThinkingToolChoice(&failure, extractedFields{Message: text})
 		specializeDurationRange(&failure, extractedFields{Message: text})
+		specializeUnsupportedParameter(&failure, extractedFields{Message: text})
 		specializeMediaConstraints(&failure, extractedFields{Message: text})
 		specializeMuseQuota(&failure, extractedFields{Message: text})
 		if failure.Reason != "" {

@@ -2,7 +2,8 @@ import { configuredModelMatchesCapability, defaultConfig, normalizeModelOptionVa
 import { resolveAudioSpeechSettings } from "@/lib/audio-generation";
 import { normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-generation-options";
 import { modelCapabilityConfigFor, videoPrefersReferenceMode } from "@/lib/model-capabilities";
-import { declaredOrOmniVideoCapability, modelRequestOptions, resolveCompatibleModel, resolvedAudioSpeechProfile, resolveModelGenerationDefaults, resolveModelVideoBooleanOptions, type ModelGenerationDefaults, type ModelInputSummary, type ModelRequirements } from "@/lib/model-selection";
+import { projectVideoControlsByCapability, resolveVideoReferenceCapabilities } from "@/lib/canvas/video-reference-mode";
+import { declaredOrOmniVideoCapability, hasDeclaredModelCapability, modelRequestOptions, resolveCompatibleModel, resolvedAudioSpeechProfile, resolveModelGenerationDefaults, resolveModelVideoBooleanOptions, type ModelGenerationDefaults, type ModelInputSummary, type ModelRequirements } from "@/lib/model-selection";
 import { mediaGeneratorMetadata } from "@/lib/canvas/canvas-node-semantics";
 import { savedVideoSettings, useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
 import { CanvasNodeType, type CanvasGenerationMode, type CanvasNodeData, type CanvasNodeMetadata, type CanvasVideoReferenceMode } from "@/types/canvas";
@@ -243,6 +244,11 @@ export function preferredMediaGeneratorMetadata(
         }) || preferredModel;
         const normalized = resolveModelGenerationDefaults(config, model, "video", requested);
         const booleans = resolveModelVideoBooleanOptions(config, model, requested);
+        const targetVideoCapability = modelCapabilityConfigFor(config, model).video;
+        const hasDeclaredTargetVideo = hasDeclaredModelCapability(config, model, "video");
+        const projectedH3Options = projectVideoControlsByCapability(targetVideoCapability, hasDeclaredTargetVideo, saved?.h3Options);
+        const allowRememberedDraft = !hasDeclaredTargetVideo || !targetVideoCapability || Boolean(targetVideoCapability.draft?.supported);
+        const allowRememberedReturnLastFrame = !hasDeclaredTargetVideo || !targetVideoCapability || Boolean(targetVideoCapability.returnLastFrame?.supported);
         return mediaGeneratorMetadata({
             generationMode: "video",
             ...((prefs.video.model || model !== preferredModel) && model ? { model } : {}),
@@ -251,10 +257,10 @@ export function preferredMediaGeneratorMetadata(
             ...(saved?.videoQuality && normalized.vquality ? { vquality: normalized.vquality } : {}),
             ...(saved?.generateAudio !== undefined ? { generateAudio: booleans.videoGenerateAudio } : {}),
             ...(saved?.watermark !== undefined ? { watermark: booleans.videoWatermark } : {}),
-            ...(saved?.draft !== undefined ? { draft: saved.draft } : {}),
-            ...(saved?.returnLastFrame !== undefined ? { returnLastFrame: saved.returnLastFrame } : {}),
+            ...(saved?.draft !== undefined && allowRememberedDraft ? { draft: saved.draft } : {}),
+            ...(saved?.returnLastFrame !== undefined && allowRememberedReturnLastFrame ? { returnLastFrame: saved.returnLastFrame } : {}),
             ...(saved?.arkPrivateAssetUpload !== undefined ? { arkPrivateAssetUpload: saved.arkPrivateAssetUpload } : {}),
-            ...(saved?.h3Options ? { videoH3Options: saved.h3Options } : {}),
+            ...(projectedH3Options ? { videoH3Options: projectedH3Options } : {}),
             ...overrides,
         });
     }
@@ -264,13 +270,33 @@ export function preferredMediaGeneratorMetadata(
 
 
 // Replace model-specific fields together so an unsubmitted draft cannot leak into another model.
-export function videoModelSelectionPatch(config: AiConfig, model: string): Partial<CanvasNodeMetadata> {
+export function videoModelSelectionPatch(
+    config: AiConfig,
+    model: string,
+    currentMetadata?: Pick<CanvasNodeMetadata, "videoStartFrameNodeId" | "videoEndFrameNodeId" | "videoEditOperation">,
+): Partial<CanvasNodeMetadata> {
     const settings = preferredMediaGeneratorMetadata(config, "video", { model });
+    const nextCapability = modelCapabilityConfigFor(config, model).video;
+    const hasDeclaredVideoCapability = hasDeclaredModelCapability(config, model, "video");
+    const nextRefCapabilities = resolveVideoReferenceCapabilities(model, nextCapability, hasDeclaredVideoCapability);
+    const clearMiddleFrame = nextRefCapabilities.middleFrameSupport === "unsupported";
+    const clearReferenceOrder = nextRefCapabilities.referenceOrderSupport === "unsupported";
+    const storedOperation = currentMetadata?.videoEditOperation;
+    const clearUnsupportedOperation = Boolean(
+        storedOperation
+        && hasDeclaredVideoCapability
+        && nextCapability?.operations?.length
+        && !nextCapability.operations.includes(storedOperation),
+    );
     return {
         model, size: settings.size, seconds: settings.seconds, vquality: settings.vquality,
         generateAudio: settings.generateAudio, watermark: settings.watermark,
         draft: settings.draft, returnLastFrame: settings.returnLastFrame,
+        videoDraftTaskId: undefined,
         videoWebSearch: "false",
         videoH3Options: settings.videoH3Options, arkPrivateAssetUpload: settings.arkPrivateAssetUpload,
+        ...(clearMiddleFrame ? { videoMiddleFrameNodeId: undefined, videoMiddleFrameTime: undefined } : {}),
+        ...(clearReferenceOrder ? { videoReferenceOrder: undefined } : {}),
+        ...(clearUnsupportedOperation ? { videoEditOperation: undefined } : {}),
     };
 }
