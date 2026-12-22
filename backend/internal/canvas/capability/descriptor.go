@@ -11,6 +11,7 @@ const (
 	patchKindString  = "string"
 	patchKindNumber  = "number"
 	patchKindBoolean = "boolean"
+	patchKindObject  = "object"
 )
 
 type ConnectionPolicy struct {
@@ -117,6 +118,10 @@ func (d Descriptor) ValidatePatch(patch map[string]any) error {
 		case "boolean":
 			if _, ok := value.(bool); !ok {
 				return fmt.Errorf("%s 字段 %s 必须是布尔值", d.Label, key)
+			}
+		case "object":
+			if _, ok := value.(map[string]any); !ok {
+				return fmt.Errorf("%s 字段 %s 必须是对象", d.Label, key)
 			}
 		default:
 			return fmt.Errorf("%s 字段 %s 的类型契约无效", d.Label, key)
@@ -303,7 +308,7 @@ func normalizePatchFields(fields map[string]PatchField) (map[string]PatchField, 
 			return nil, fmt.Errorf("canvas patch field %q requires a positive display order", key)
 		}
 		switch field.Kind {
-		case patchKindString, patchKindNumber, patchKindBoolean:
+		case patchKindString, patchKindNumber, patchKindBoolean, patchKindObject:
 		default:
 			return nil, fmt.Errorf("unsupported canvas patch field kind %q", field.Kind)
 		}

@@ -652,8 +652,22 @@ func GenerationTargets(domain Domain, doc map[string]any, ids []string) ([]Gener
 			}
 		}
 		var metadata map[string]any
-		for _, key := range []string{"videoEditOperation", "videoOperation", "videoMiddleFrameTime", "videoReferenceOrder", "videoH3Options", "returnLastFrame", "providerOptions"} {
+		for _, key := range []string{"videoEditOperation", "videoOperation", "videoMiddleFrameTime", "videoReferenceOrder", "videoH3Options", "returnLastFrame", "providerOptions", "maskRegion"} {
+			if key == "maskRegion" && kind != "image" {
+				continue
+			}
 			if value, ok := meta[key]; ok && value != nil {
+				if key == "maskRegion" {
+					encoded, err := json.Marshal(value)
+					if err != nil {
+						return nil, InvalidArg("invalid_parameter", "maskRegion 格式无效")
+					}
+					normalized, err := normalizeImageMaskRegionPatch(encoded)
+					if err != nil {
+						return nil, err
+					}
+					value = normalized
+				}
 				if metadata == nil {
 					metadata = map[string]any{}
 				}
@@ -679,6 +693,20 @@ func GenerationTargets(domain Domain, doc map[string]any, ids []string) ([]Gener
 			}
 		}
 		orderedRefs := uniqueOrderedIDs(rawRefs)
+		if kind == "image" && metadata["maskRegion"] != nil {
+			imgRefCount := 0
+			for _, refID := range orderedRefs {
+				if refNode := nodes[refID]; refNode != nil && nodeGenerationKind(refNode) == "image" {
+					imgRefCount++
+				}
+			}
+			if strings.EqualFold(strings.TrimSpace(parameters["seedreamMode"]), "layers") {
+				return nil, InvalidArg("invalid_parameter", "图层拆分模式（seedreamMode=layers）不能同时使用局部重绘蒙版（maskRegion）")
+			}
+			if imgRefCount != 1 {
+				return nil, InvalidArg("production_mask_region_requires_source_image", "局部重绘（maskRegion）需要连接恰好 1 张参考原图（不能多于或少于 1 张）；请先连线原图节点或清除 maskRegion。")
+			}
+		}
 		refs := make([]string, len(orderedRefs))
 		copy(refs, orderedRefs)
 		sort.Strings(refs)
