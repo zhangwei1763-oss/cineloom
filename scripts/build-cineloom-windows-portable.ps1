@@ -89,11 +89,66 @@ if (Test-Path -LiteralPath $OutputDir) {
 }
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
-Write-Host "[4/7] Building CineLoom.exe and cli/cineloom.exe..." -ForegroundColor Cyan
+Write-Host "[4/7] Embedding Windows app icon and building CineLoom.exe and cli/cineloom.exe..." -ForegroundColor Cyan
 $exePath = Join-Path $OutputDir "CineLoom.exe"
 $cliDir = Join-Path $OutputDir "cli"
 New-Item -ItemType Directory -Force -Path $cliDir | Out-Null
 $cliPath = Join-Path $cliDir "cineloom.exe"
+
+$icoPath = Join-Path $repoRoot "assets\app-icon.ico"
+$rcPath = Join-Path $desktopDir "cineloom_windows_icon.rc"
+$sysoPath = Join-Path $desktopDir "cineloom_windows_amd64.syso"
+if (Test-Path -LiteralPath $icoPath -PathType Leaf) {
+    $windresCmd = Get-Command "windres" -ErrorAction SilentlyContinue
+    if (-not $windresCmd) {
+        $windresCmd = Get-Command "x86_64-w64-mingw32-windres" -ErrorAction SilentlyContinue
+    }
+    if (-not $windresCmd) {
+        throw "Required tool 'windres' not found in PATH to embed Windows app icon."
+    }
+    $icoEscaped = $icoPath.Replace("\", "\\")
+    $cleanVer = ($versionValue -replace '^v', '' -replace '-.*$', '')
+    $verParts = @($cleanVer.Split('.') | ForEach-Object { if ($_ -match '^\d+$') { [int]$_ } else { 0 } })
+    while ($verParts.Count -lt 4) { $verParts += 0 }
+    $verComma = "$($verParts[0]),$($verParts[1]),$($verParts[2]),$($verParts[3])"
+    $verDot = "$($verParts[0]).$($verParts[1]).$($verParts[2]).$($verParts[3])"
+    $rcContent = @"
+3 ICON "$icoEscaped"
+
+1 VERSIONINFO
+FILEVERSION $verComma
+PRODUCTVERSION $verComma
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "CineLoom"
+            VALUE "FileDescription", "CineLoom"
+            VALUE "FileVersion", "$verDot"
+            VALUE "InternalName", "CineLoom"
+            VALUE "OriginalFilename", "CineLoom.exe"
+            VALUE "ProductName", "CineLoom"
+            VALUE "ProductVersion", "$versionValue"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
+"@
+    Set-Content -LiteralPath $rcPath -Value $rcContent -Encoding ASCII
+    & $windresCmd.Source -F pe-x86-64 -i $rcPath -o $sysoPath
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $sysoPath -PathType Leaf)) {
+        throw "Failed to compile Windows icon resource ($sysoPath)"
+    }
+    Write-Host "Embedded Windows app icon resource: $sysoPath" -ForegroundColor Green
+} else {
+    Write-Warning "Windows icon not found at $icoPath; CineLoom.exe will use default executable icon."
+}
 
 Push-Location (Join-Path $repoRoot "backend")
 try {
@@ -108,6 +163,8 @@ try {
     }
 } finally {
     Pop-Location
+    if (Test-Path -LiteralPath $rcPath) { Remove-Item -LiteralPath $rcPath -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $sysoPath) { Remove-Item -LiteralPath $sysoPath -Force -ErrorAction SilentlyContinue }
 }
 
 Write-Host "[5/7] Packaging agent-host (windows/amd64 Node runtime + bundled plugins)..." -ForegroundColor Cyan
