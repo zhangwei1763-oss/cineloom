@@ -13,23 +13,23 @@ func TestCLBackgroundPreference(t *testing.T) {
 	dir := t.TempDir()
 	app := newDesktopApp(dir)
 	ctx := context.Background()
-	if app.beforeClose(ctx) {
-		t.Fatal("unexpected hide by default")
-	}
-	if err := app.SetBackgroundOnClose(true); err != nil {
-		t.Fatal(err)
-	}
-	app = newDesktopApp(dir)
 	hidden := false
 	app.hideWindowFn = func(context.Context, bool) { hidden = true }
-	if !app.beforeClose(ctx) || !hidden {
-		t.Fatal("close did not hide")
+	if !app.BackgroundOnClose() || !app.beforeClose(ctx) || !hidden {
+		t.Fatal("expected hide-to-background by default")
 	}
 	app.markExplicitQuit()
 	if app.beforeClose(ctx) {
 		t.Fatal("explicit quit prevented")
 	}
 	if err := app.SetBackgroundOnClose(false); err != nil || newDesktopApp(dir).BackgroundOnClose() {
+		t.Fatal(err)
+	}
+	app = newDesktopApp(dir)
+	if app.beforeClose(ctx) {
+		t.Fatal("unexpected hide after opt-out")
+	}
+	if err := app.SetBackgroundOnClose(true); err != nil || !newDesktopApp(dir).BackgroundOnClose() {
 		t.Fatal(err)
 	}
 }

@@ -60,8 +60,8 @@ func (a *DesktopApp) BackgroundOnClose() bool {
 	if a.dataDir == "" {
 		return false
 	}
-	info, err := os.Lstat(filepath.Join(a.dataDir, ".cineloom-background-close"))
-	return err == nil && info.Mode().IsRegular()
+	info, err := os.Lstat(filepath.Join(a.dataDir, ".cineloom-quit-on-close"))
+	return !(err == nil && info.Mode().IsRegular())
 }
 func (a *DesktopApp) SetBackgroundOnClose(on bool) error {
 	if !a.migrationMu.TryLock() {
@@ -73,17 +73,19 @@ func (a *DesktopApp) SetBackgroundOnClose(on bool) error {
 	if a.dataDir == "" || a.closing {
 		return errors.New("工作区未就绪")
 	}
-	path := filepath.Join(a.dataDir, ".cineloom-background-close")
-	if !on {
-		err := os.Remove(path)
+	quitPath := filepath.Join(a.dataDir, ".cineloom-quit-on-close")
+	legacyPath := filepath.Join(a.dataDir, ".cineloom-background-close")
+	_ = os.Remove(legacyPath)
+	if on {
+		err := os.Remove(quitPath)
 		if os.IsNotExist(err) {
 			return nil
 		}
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(quitPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if os.IsExist(err) {
-		if st, e := os.Lstat(path); e == nil && st.Mode().IsRegular() {
+		if st, e := os.Lstat(quitPath); e == nil && st.Mode().IsRegular() {
 			return nil
 		}
 	}
