@@ -7,6 +7,7 @@ import type { VideoGenerationControls } from "@/lib/model-capabilities";
 import type { CanvasGenerationMode, CanvasVideoReferenceMode } from "@/types/canvas";
 
 export type CreationModePreference = "text" | "image" | "video";
+export type ModelProviderPreferenceKey = ModelCapability | "transcription" | "assistant";
 
 export type CreationImagePreferences = {
     model?: string;
@@ -43,7 +44,7 @@ export type CreationComposerPreferences = {
     image?: CreationImagePreferences;
     maskEditModel?: string;
     video?: CreationVideoPreferences;
-    providers?: Partial<Record<ModelCapability | "transcription", string>>;
+    providers?: Partial<Record<ModelProviderPreferenceKey, string>>;
     videoReferenceMode?: CanvasVideoReferenceMode;
     videoByModel?: Record<string, CreationVideoPreferences>;
     customPresets?: CreationCustomPreset[];
@@ -58,7 +59,7 @@ type CreationPreferencesStore = {
     rememberPromptFontSize: (fontSize: number) => void;
     rememberImageSettings: (settings: CreationImagePreferences) => void;
     rememberMaskEditModel: (model: string) => void;
-    rememberModelProvider: (capability: ModelCapability | "transcription", providerId: string) => void;
+    rememberModelProvider: (capability: ModelProviderPreferenceKey, providerId: string) => void;
     rememberVideoReferenceMode: (mode: CanvasVideoReferenceMode) => void;
     rememberVideoH3OptionsPreference: (model: string, h3Options?: VideoGenerationControls) => void;
     confirmVideoSettings: (config: AiConfig, h3Options?: VideoGenerationControls) => void;
@@ -140,13 +141,13 @@ export function normalizeCreationComposerPreferences(value: unknown): CreationCo
     const raw = value as Record<string, unknown>;
     const image = normalizeImagePreferences(raw.image);
     const video = normalizeVideoPreferences(raw.video);
-    const providers: Partial<Record<ModelCapability | "transcription", string>> = {};
+    const providers: Partial<Record<ModelProviderPreferenceKey, string>> = {};
     if (raw.video && typeof raw.video === "object" && "providerId" in raw.video && nonEmptyString(raw.video.providerId)) {
         providers.video = raw.video.providerId;
     }
     if (raw.providers && typeof raw.providers === "object") {
         for (const [key, id] of Object.entries(raw.providers)) {
-            if ((key === "transcription" || VALID_GENERATION_MODES.has(key as CanvasGenerationMode)) && nonEmptyString(id)) providers[key as ModelCapability | "transcription"] = id;
+            if ((key === "transcription" || key === "assistant" || VALID_GENERATION_MODES.has(key as CanvasGenerationMode)) && nonEmptyString(id)) providers[key as ModelProviderPreferenceKey] = id;
         }
     }
     const videoByModel: Record<string, CreationVideoPreferences> = {};

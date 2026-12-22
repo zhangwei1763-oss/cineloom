@@ -1,4 +1,5 @@
-import type { ModelProtocol } from "@/lib/model-protocols";
+import { hasChatTextEndpoint, is3DOnlyEndpointTypes } from "@/lib/channel-model-catalog";
+import { inferProtocolCapabilityFromModel, type ModelProtocol } from "@/lib/model-protocols";
 import { decodeChannelModel, encodeChannelModel, normalizeModelOptionValue, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
 
 /**
@@ -37,14 +38,37 @@ function channelAssistantModels(channel: ModelChannel, defaultTextModel: string)
     if (channel.enabled === false) return [];
     const fallbackProtocol = channelFallbackProtocol(channel);
     const channelModels = new Set(channel.models);
+    const profiledModels = new Set((channel.modelProfiles || []).map((profile) => profile.model.trim()));
+    const isCustomChannel = channel.scope !== "system" && !channel.pinned && !channel.credentialRef;
     const available = (channel.modelProfiles || [])
-        .filter((profile) => profile.capability === "text" && protocolSupported(profile.protocol, fallbackProtocol))
+        .filter((profile) => {
+            if (profile.capability !== "text") return false;
+            const endpoints = (profile as { supportedEndpointTypes?: string[] }).supportedEndpointTypes;
+            if (is3DOnlyEndpointTypes(endpoints)) return false;
+            if (!isCustomChannel && endpoints?.length && !hasChatTextEndpoint(endpoints)) {
+                return false;
+            }
+            return protocolSupported(profile.protocol, fallbackProtocol);
+        })
         .map((profile) => profile.model.trim())
         .filter((model) => model && channelModels.has(model));
+    if (isCustomChannel && protocolSupported(fallbackProtocol, fallbackProtocol)) {
+        // 自定义渠道（OpenAI / Claude / Gemini 等支持对话协议的渠道）：
+        // 未建档模型在 Claude 纯文本渠道直接放开，其他渠道按模型名推断为文本能力时自动可选，
+        // 避免把生图/视频/音频模型混入助手列表。
+        for (const model of channel.models) {
+            const trimmed = model.trim();
+            if (!trimmed || profiledModels.has(trimmed) || available.includes(trimmed)) continue;
+            const isAnthropicOnlyChannel = fallbackProtocol === "claude-api" || fallbackProtocol === "anthropic-messages" || fallbackProtocol === "claude-messages";
+            if (isAnthropicOnlyChannel || inferProtocolCapabilityFromModel(trimmed) === "text") {
+                available.push(trimmed);
+            }
+        }
+    }
     const textSelection = decodeChannelModel(defaultTextModel);
-    if (channel.scope !== "system" && !channel.pinned && !channel.credentialRef &&
+    if (isCustomChannel &&
         textSelection?.channelId === channel.id && channel.models.includes(textSelection.model) &&
-        !channel.modelProfiles?.some((profile) => profile.model === textSelection.model)) {
+        !profiledModels.has(textSelection.model) && !available.includes(textSelection.model)) {
         if (protocolSupported(fallbackProtocol, fallbackProtocol)) available.push(textSelection.model);
     }
     return available.map((model) => encodeChannelModel(channel.id, model));
