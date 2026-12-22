@@ -309,6 +309,7 @@ type PublicChannelModel struct {
 	Icon             string                     `json:"icon"`
 	Capability       string                     `json:"capability"`
 	Protocol         model.ChannelInterfaceType `json:"protocol"`
+	ReviewModalities []string                   `json:"reviewModalities,omitempty"`
 	CapabilityConfig map[string]any             `json:"capabilityConfig,omitempty"`
 	VideoPricing     map[string]any             `json:"videoPricing,omitempty"`
 	// Pricing is the managed channel's published price row; other channels have none.

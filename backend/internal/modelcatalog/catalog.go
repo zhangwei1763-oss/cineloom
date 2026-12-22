@@ -26,6 +26,18 @@ func SanitizeChannelModel(cm *model.ChannelModel) (PublicChannelModel, error) {
 			return PublicChannelModel{}, fmt.Errorf("投影渠道模型能力配置失败：%w", err)
 		}
 	}
+	var reviewCapCfg *ModelCapabilityConfig
+	if strings.TrimSpace(cm.CapabilityConfigJSON) != "" {
+		reviewCapCfg = normalized
+	}
+	var reviewModalities []string
+	if strings.TrimSpace(cm.Capability) == "text" {
+		modelID := strings.TrimSpace(cm.ProviderModelKey)
+		if modelID == "" {
+			modelID = strings.TrimSpace(cm.ModelKey)
+		}
+		reviewModalities = ResolveModelReviewModalities(string(cm.Protocol), modelID, nil, reviewCapCfg, nil)
+	}
 	return PublicChannelModel{
 		ID:               cm.ID,
 		ModelKey:         cm.ModelKey,
@@ -34,6 +46,7 @@ func SanitizeChannelModel(cm *model.ChannelModel) (PublicChannelModel, error) {
 		Icon:             cm.Icon,
 		Capability:       cm.Capability,
 		Protocol:         cm.Protocol,
+		ReviewModalities: reviewModalities,
 		CapabilityConfig: capabilityConfig,
 		AudioOptions:     audioGenerationOptions(cm),
 		Available:        cm.Enabled,

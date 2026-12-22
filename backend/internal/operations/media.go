@@ -62,9 +62,12 @@ type MediaResult struct {
 	SceneDetection   *MediaSceneDetection   `json:"sceneDetection,omitempty"`
 	MeanDB           *float64               `json:"meanDb,omitempty"`
 	PeakDB           *float64               `json:"peakDb,omitempty"`
-	Note             string                 `json:"note,omitempty"`
-	Evidence         []string               `json:"evidence,omitempty"`
-	Image            *MediaImageRead        `json:"image,omitempty"`
+	Note                 string                 `json:"note,omitempty"`
+	Evidence             []string               `json:"evidence,omitempty"`
+	Image                *MediaImageRead        `json:"image,omitempty"`
+	MediaReviewAvailable *bool                  `json:"mediaReviewAvailable,omitempty"`
+	MediaReviewModel     string                 `json:"mediaReviewModel,omitempty"`
+	MediaReviewHint      string                 `json:"mediaReviewHint,omitempty"`
 }
 
 type MediaSilenceDetection struct {
@@ -343,8 +346,38 @@ func runMedia(opCtx *Context, operation string, raw json.RawMessage) (any, error
 		args.ExpectedVersion = ""
 	}
 	return withPreparedMedia(opCtx, args, operation != "media.overview", func(ctx context.Context, prepared preparedMedia) (any, error) {
-		return readPreparedMedia(ctx, prepared, operation, args)
+		rawResult, err := readPreparedMedia(ctx, prepared, operation, args)
+		if err != nil {
+			return nil, err
+		}
+		if operation == "media.overview" {
+			if result, ok := rawResult.(MediaResult); ok {
+				attachMediaReviewAvailability(opCtx, &result)
+				return result, nil
+			}
+		}
+		return rawResult, nil
 	})
+}
+
+const mediaReviewUnconfiguredHint = "当前未配置多模态审片模型：若当前客户端支持直接查看图片/音视频可使用 media.inspect；否则请先查 model.catalog 筛选含 reviewModalities 的多模态模型，并在「设置 → 模型与渠道」选择默认审片模型。"
+
+func attachMediaReviewAvailability(opCtx *Context, result *MediaResult) {
+	if opCtx == nil || opCtx.Domain == nil || result == nil {
+		return
+	}
+	checker, ok := opCtx.Domain.(MediaReviewAvailabilityChecker)
+	if !ok {
+		return
+	}
+	avail := checker.MediaReviewAvailability(opCtx.Context)
+	available := avail.Available
+	result.MediaReviewAvailable = &available
+	if available {
+		result.MediaReviewModel = avail.Model
+		return
+	}
+	result.MediaReviewHint = mediaReviewUnconfiguredHint
 }
 
 // withPreparedMedia shares ownership, snapshot validation and cleanup with

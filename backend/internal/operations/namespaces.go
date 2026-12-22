@@ -128,7 +128,9 @@ func IsCoreDirectMCPOp(id string) bool {
 		"canvas.generation.submit",
 		"task.wait",
 		"media.overview",
+		"media.check",
 		"media.inspect",
+		"media.review",
 		"agent.guide":
 		return true
 	default:

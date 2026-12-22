@@ -95,7 +95,39 @@ type opDescriptor struct {
 	ReadOnly          bool            `json:"readOnly"`
 	Scope             string          `json:"scope"`
 	Params            json.RawMessage `json:"params"`
+	Replay            string          `json:"replay,omitempty"`
 	SubmitsGeneration bool            `json:"submitsGeneration,omitempty"`
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func mcpToolAnnotations(descriptor opDescriptor) *mcp.ToolAnnotations {
+	ann := &mcp.ToolAnnotations{ReadOnlyHint: descriptor.ReadOnly}
+	if descriptor.Replay == "unsafe" || descriptor.SubmitsGeneration {
+		ann.IdempotentHint = false
+		ann.OpenWorldHint = boolPtr(true)
+	} else if descriptor.ReadOnly {
+		ann.IdempotentHint = true
+		ann.OpenWorldHint = boolPtr(false)
+	}
+	return ann
+}
+
+func mcpServerInstructions(readOnly bool) string {
+	lines := []string{
+		"CineLoom MCP 默认直接提供 17 个高频核心工具（含 media.overview / media.check / media.inspect / media.review），其余操作与底层业务接口按 7 个命名空间（canvas/storyboard/generate/media/timeline/library/workspace）通过 cineloom.discover / cineloom.call 按需发现与调用。",
+		"审片与多模态检查流程：",
+		"1) 先调 media.overview 取得素材 source.version 与 mediaReviewAvailable（不要同时传 nodeId 与 assetId）。",
+		"2) 再调免费本机体检 media.check 检查黑场、静音、响度与可选切点（detectScenes）。",
+		"3) 若当前客户端自身支持看图/听音或直接读取本地视频，可直接用 media.inspect 自审；否则请调 media.review（单次 ≤15 秒，带音轨视频先用 mode=video，必要时补调 mode=audio）。",
+		"4) 若 mediaReviewAvailable=false，先查 model.catalog(capability=\"text\") 筛选 reviewModalities 包含 video/audio/image 的模型，经用户确认后在「设置 → 模型与渠道」配置默认审片模型。",
+	}
+	if !readOnly {
+		lines = append(lines, "所有写操作必须提供稳定 operationId，重试同一操作时复用原值以防重复执行或重复扣费。")
+	} else {
+		lines = append(lines, "当前为只读模式：禁止写入与生成提交；media.review 仍可按工作区当前审片模型配置执行只读观察。")
+	}
+	return strings.Join(lines, "\n")
 }
 
 func validateBaseURL(base string) error {
@@ -493,7 +525,7 @@ BEEFTV_DATA_DIR 可以指向非默认数据目录。Windows 从用户目录下 .
 填进环境变量即可，不需要桌面令牌。一键接入改用 BEEFTV_CLIENT_TOKEN_FILE 指向 CineLoom 数据目录里的
 凭据文件，令牌不会出现在进程参数里；两者都给时以文件为准，文件不存在或为空按未授权处理。
 新连接默认开放全部业务工具，操作审批由外部 Agent 管理。
-MCP 默认只直接暴露 15 个高频核心操作，外加 cineloom.discover 与 cineloom.call 两个统一分类入口（按 7 个能力域发现并调用其余操作与全部底层业务接口）；
+MCP 默认只直接暴露 17 个高频核心操作，外加 cineloom.discover 与 cineloom.call 两个统一分类入口（按 7 个能力域发现并调用其余操作与全部底层业务接口）；
 需要平铺列出全部工作区操作时加 --all-ops（或设 BEEFTV_MCP_ALL_OPS=1），需要把每个底层接口单独列成工具时加 --all-business-tools（或设 BEEFTV_MCP_ALL_BUSINESS_TOOLS=1）。
 历史只读凭据继续保持只读；CLI 仍支持显式签发只读凭据。
 
@@ -974,7 +1006,7 @@ func runMCP(c *client, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	server := mcp.NewServer(&mcp.Implementation{Name: "cineloom", Title: "CineLoom MCP", Version: "1.1.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "cineloom", Title: "CineLoom MCP", Version: "1.1.0"}, &mcp.ServerOptions{Instructions: mcpServerInstructions(*readOnly)})
 	connect := func() error {
 		startupCtx, cancel := context.WithTimeout(ctx, mcpStartupTimeout)
 		ops, err := c.listOpsCtx(startupCtx, *readOnly)
@@ -1029,7 +1061,7 @@ func runMCP(c *client, args []string) error {
 		for _, op := range directOps {
 			descriptor := op
 			server.AddTool(&mcp.Tool{Name: exposedMCPName(descriptor.ID), Description: descriptor.Summary, InputSchema: descriptor.Params,
-				Annotations: &mcp.ToolAnnotations{ReadOnlyHint: descriptor.ReadOnly}},
+				Annotations: mcpToolAnnotations(descriptor)},
 				func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 					args := map[string]any{}
 					if req.Params != nil && req.Params.Arguments != nil {

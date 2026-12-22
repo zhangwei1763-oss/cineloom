@@ -22,6 +22,8 @@ type LocalChannelModel struct {
 	Protocol                 string
 	CapabilitySource         string
 	CapabilityConfig         any
+	InputModalities          []string
+	ModelAliases             map[string]string
 	ImageCapabilitiesVersion *string
 	VideoCapabilitiesVersion *string
 	MediaCapabilitiesVersion *string
@@ -68,8 +70,9 @@ func ParseLocalChannelModels(body []byte) []LocalChannelModel {
 			ID            string   `json:"id"`
 			Scope         string   `json:"scope"`
 			BaseURL       string   `json:"baseUrl"`
-			Enabled       *bool    `json:"enabled"`
-			Models        []string `json:"models"`
+			Enabled       *bool             `json:"enabled"`
+			Models        []string          `json:"models"`
+			ModelAliases  map[string]string `json:"modelAliases"`
 			ModelProfiles []struct {
 				Model                    string          `json:"model"`
 				DisplayName              string          `json:"displayName"`
@@ -77,6 +80,8 @@ func ParseLocalChannelModels(body []byte) []LocalChannelModel {
 				Protocol                 string          `json:"protocol"`
 				CapabilitySource         string          `json:"capabilitySource"`
 				CapabilityConfig         json.RawMessage `json:"capabilityConfig"`
+				InputModalities          []string        `json:"inputModalities"`
+				InputModalitiesSnake     []string        `json:"input_modalities"`
 				ImageCapabilitiesVersion *string         `json:"imageCapabilitiesVersion"`
 				VideoCapabilitiesVersion *string         `json:"videoCapabilitiesVersion"`
 				MediaCapabilitiesVersion *string         `json:"mediaCapabilitiesVersion"`
@@ -102,6 +107,8 @@ func ParseLocalChannelModels(body []byte) []LocalChannelModel {
 				Model: profile.Model, DisplayName: strings.TrimSpace(profile.DisplayName),
 				Capability: profile.Capability, Protocol: profile.Protocol,
 				CapabilitySource:         strings.TrimSpace(profile.CapabilitySource),
+				InputModalities:          NormalizeCatalogInputModalities(profile.InputModalities, profile.InputModalitiesSnake),
+				ModelAliases:             channel.ModelAliases,
 				VideoPricing:             profile.VideoPricing,
 				Pricing:                  profile.Pricing,
 				VideoCapabilitiesVersion: profile.VideoCapabilitiesVersion,
@@ -123,6 +130,7 @@ func ParseLocalChannelModels(body []byte) []LocalChannelModel {
 			item.BaseURL = channel.BaseURL
 			item.Enabled = enabled
 			item.Model = name
+			item.ModelAliases = channel.ModelAliases
 			if item.DisplayName == "" {
 				item.DisplayName = name
 			}
@@ -182,6 +190,18 @@ func PublicCatalogFromLocalSnapshot(body []byte, workflow ...WorkflowLookup) (*C
 			}
 		}
 		declared := item.HasDeclaredCapability()
+		var rawCapCfg *ModelCapabilityConfig
+		if item.CapabilityConfig != nil {
+			if rawBytes, marshalErr := json.Marshal(item.CapabilityConfig); marshalErr == nil {
+				if parsed, decodeErr := DecodeModelCapabilityConfig(string(rawBytes)); decodeErr == nil {
+					rawCapCfg = parsed
+				}
+			}
+		}
+		var reviewModalities []string
+		if strings.TrimSpace(item.Capability) == "text" {
+			reviewModalities = ResolveModelReviewModalities(string(cm.Protocol), item.Model, item.InputModalities, rawCapCfg, item.ModelAliases)
+		}
 		capabilityConfig := item.CapabilityConfig
 		if item.Capability == "video" && strings.TrimSpace(item.CapabilitySource) != "user" && !item.HasVersionedCapability("video") && workflowLookup != nil {
 			if wf, ok := workflowLookup(string(cm.Protocol), protocol.CapabilityVideo, item.Model); ok {
@@ -218,6 +238,9 @@ func PublicCatalogFromLocalSnapshot(body []byte, workflow ...WorkflowLookup) (*C
 		public, err := SanitizeChannelModel(&cm)
 		if err != nil {
 			continue
+		}
+		if len(reviewModalities) > 0 {
+			public.ReviewModalities = reviewModalities
 		}
 		managedBeefTV := isLocalBeefTVRoute(item)
 		public.CapabilityDeclared = &declared

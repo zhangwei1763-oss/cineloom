@@ -14,6 +14,20 @@ type MediaReviewer interface {
 	ReviewMedia(context.Context, MediaPart, string) (MediaReviewObservation, error)
 }
 
+// MediaReviewAvailability reports whether the workspace currently has a usable
+// multimodal review model configured without making any outbound model call.
+type MediaReviewAvailability struct {
+	Available bool   `json:"available"`
+	Model     string `json:"model,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// MediaReviewAvailabilityChecker lets media.overview tell callers upfront
+// whether media.review is ready or needs a configured mediaReviewModel.
+type MediaReviewAvailabilityChecker interface {
+	MediaReviewAvailability(context.Context) MediaReviewAvailability
+}
+
 type MediaReviewObservation struct {
 	AudioWindows [][]float64     `json:"audioWindows,omitempty"`
 	FrameWindows [][]float64     `json:"frameWindows,omitempty"`

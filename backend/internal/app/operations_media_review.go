@@ -88,4 +88,17 @@ func isLocalAntigravityReview(base string) bool {
 		strings.TrimRight(u.Path, "/") == "/v1" && u.RawQuery == "" && u.Fragment == ""
 }
 
+func (s *operationSession) MediaReviewAvailability(_ context.Context) operations.MediaReviewAvailability {
+	snapshot, err := s.service.assistantConfig()
+	if err != nil {
+		return operations.MediaReviewAvailability{Available: false, Reason: "config_unavailable"}
+	}
+	provider, reason := modelcatalog.ResolveMediaReviewProviderForModality(snapshot, "", s.service.assistantManagedCredentialLookup())
+	if reason != "" {
+		return operations.MediaReviewAvailability{Available: false, Reason: reason}
+	}
+	return operations.MediaReviewAvailability{Available: true, Model: provider.Model}
+}
+
 var _ operations.MediaReviewer = (*operationSession)(nil)
+var _ operations.MediaReviewAvailabilityChecker = (*operationSession)(nil)
