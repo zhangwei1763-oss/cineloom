@@ -324,7 +324,7 @@ func TestOffloadFilterComplexKeepsManySegmentsUnderWindowsCmdLineLimit(t *testin
 	const segments = 60
 	plan := Plan{
 		DurationMs: segments * 5000,
-		Output:     Output{Width: 1920, Height: 1080, FPS: 30, SampleRate: 48000, NormalizeLoudness: true},
+		Output:     Output{Width: 1920, Height: 1080, FPS: 30, SampleRate: 48000},
 	}
 	relFiles := make(map[string]string, segments)
 	for i := 0; i < segments; i++ {

@@ -263,10 +263,18 @@ func (s *Service) ScopeForHost(userID, turnID string) (Scope, bool, error) {
 	if err != nil {
 		return Scope{}, false, err
 	}
+	receiptAssetIDs, err := s.receiptAssetIDsForTurn(rec.UserID, rec.TurnID)
+	if err != nil {
+		return Scope{}, false, err
+	}
+	referencedAssetIDs, err := s.referencedAssetIDsForTurn(rec, receiptAssetIDs)
+	if err != nil {
+		return Scope{}, false, err
+	}
 	return Scope{
 		PermissionMode:   Mode(rec.PermissionMode),
 		CanvasID:         rec.CanvasID,
-		AssetIDs:         uniqueSorted(append(append([]string{}, rec.ReferencedAssetIDs...), rec.AssociatedAssetIDs...)),
+		AssetIDs:         uniqueSorted(append(append([]string{}, referencedAssetIDs...), rec.AssociatedAssetIDs...)),
 		CanvasIDs:        uniqueSorted(rec.ReferencedCanvasIDs),
 		ResourceIDs:      uniqueSorted(append(append([]string{}, rec.ReferencedResourceIDs...), sessionResources...)),
 		TaskIDs:          uniqueSorted(taskIDs),
@@ -274,6 +282,77 @@ func (s *Service) ScopeForHost(userID, turnID string) (Scope, bool, error) {
 		ActiveSkillPins:  activePins,
 		SessionSkillPins: sessionPins,
 	}, true, nil
+}
+
+func (s *Service) receiptAssetIDsForTurn(userID, turnID string) ([]string, error) {
+	receipts, err := s.store.SucceededByTurn(nil, userID, turnID)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, receipt := range receipts {
+		if receipt.Op != "asset.entity.upsert" {
+			continue
+		}
+		var result struct {
+			AssetID string `json:"assetId"`
+		}
+		if json.Unmarshal([]byte(receipt.ResultJSON), &result) == nil && strings.TrimSpace(result.AssetID) != "" {
+			out = append(out, strings.TrimSpace(result.AssetID))
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) referencedAssetIDsForTurn(rec Record, receiptAssetIDs []string) ([]string, error) {
+	sessionAssets, err := s.sessionAssetIDs(rec)
+	if err != nil {
+		return nil, err
+	}
+	return uniqueSorted(append(append(append([]string{}, rec.ReferencedAssetIDs...), receiptAssetIDs...), sessionAssets...)), nil
+}
+
+// sessionAssetIDs returns assets explicitly referenced or created in earlier
+// rounds of the same Durable conversation, owner, and canvas. This keeps
+// uploaded chat attachments and assistant-created entity cards readable after
+// a continuation turn ("继续处理") without widening cross-session access.
+func (s *Service) sessionAssetIDs(rec Record) ([]string, error) {
+	if strings.TrimSpace(rec.DurableSessionID) == "" || s.store.DB() == nil {
+		return nil, nil
+	}
+	var rows []model.AssistantTurn
+	if err := s.store.DB().Select("turn_id", "referenced_asset_ids").
+		Where("user_id = ? AND canvas_id = ? AND durable_session_id = ? AND turn_id <> ? AND created_at <= ?", rec.UserID, rec.CanvasID, rec.DurableSessionID, rec.TurnID, rec.CreatedAt).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := []string{}
+	priorTurnIDs := make([]string, 0, len(rows))
+	for _, row := range rows {
+		priorTurnIDs = append(priorTurnIDs, row.TurnID)
+		ids, err := decodeStringList(row.ReferencedAssetIDs)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ids...)
+	}
+	if len(priorTurnIDs) > 0 {
+		var receipts []model.AgentOpRecord
+		if err := s.store.DB().Select("turn_id", "op", "result_json").
+			Where("user_id = ? AND turn_id IN ? AND op = ? AND status = ?", rec.UserID, priorTurnIDs, "asset.entity.upsert", "succeeded").
+			Find(&receipts).Error; err != nil {
+			return nil, err
+		}
+		for _, receipt := range receipts {
+			var result struct {
+				AssetID string `json:"assetId"`
+			}
+			if json.Unmarshal([]byte(receipt.ResultJSON), &result) == nil && strings.TrimSpace(result.AssetID) != "" {
+				out = append(out, strings.TrimSpace(result.AssetID))
+			}
+		}
+	}
+	return uniqueSorted(out), nil
 }
 
 // sessionResourceIDs returns file resource IDs attached in earlier rounds of the

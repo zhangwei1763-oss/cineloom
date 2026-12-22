@@ -48,7 +48,25 @@ func (s *Service) NativeHistoryScope(userID, currentTurnID, originTurnID, sessio
 	if origin.TurnID != current.TurnID && origin.effectiveState() != StateSettled {
 		return Scope{}, errNotFound()
 	}
-	return Scope{PermissionMode: Mode(origin.PermissionMode), CanvasID: origin.CanvasID, AssetIDs: uniqueSorted(append(append([]string{}, origin.ReferencedAssetIDs...), origin.AssociatedAssetIDs...)), CanvasIDs: origin.ReferencedCanvasIDs}, nil
+	sessionResources, err := s.sessionResourceIDs(origin)
+	if err != nil {
+		return Scope{}, err
+	}
+	receiptAssetIDs, err := s.receiptAssetIDsForTurn(origin.UserID, origin.TurnID)
+	if err != nil {
+		return Scope{}, err
+	}
+	referencedAssetIDs, err := s.referencedAssetIDsForTurn(origin, receiptAssetIDs)
+	if err != nil {
+		return Scope{}, err
+	}
+	return Scope{
+		PermissionMode: Mode(origin.PermissionMode),
+		CanvasID:       origin.CanvasID,
+		AssetIDs:       uniqueSorted(append(append([]string{}, referencedAssetIDs...), origin.AssociatedAssetIDs...)),
+		CanvasIDs:      origin.ReferencedCanvasIDs,
+		ResourceIDs:    uniqueSorted(append(append([]string{}, origin.ReferencedResourceIDs...), sessionResources...)),
+	}, nil
 }
 
 // RegisterNativeSource is called only after source linkage/version validation by
