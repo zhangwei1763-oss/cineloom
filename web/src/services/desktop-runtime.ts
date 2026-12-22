@@ -93,6 +93,7 @@ export type DesktopRuntimeBinding = {
     SaveOwnedArtifact?: (fileName: string, data: string) => Promise<boolean>;
     SaveOwnedArchive?: (fileName: string, entries: Array<{ name: string; resourceId?: string; data?: string }>) => Promise<boolean>;
     ImportLocalModel?: () => Promise<DesktopImportedLocalModelResult>;
+    PickLocalFiles?: (options: DesktopFilePickerOptions) => Promise<DesktopPickedFilesResult>;
     UpdateStatus?: () => Promise<DesktopUpdateState>;
     OpenUpdateLogDirectory?: () => Promise<void>;
     CheckForUpdate?: () => Promise<DesktopUpdateState>;
@@ -109,6 +110,9 @@ export type DesktopOwnedMediaBatchResult = { saved: number; failed: number; canc
 export type DesktopAutoDownloadSettings = { directory: string; defaultDirectory: string; customDirectory?: string; available: boolean; cancelled?: boolean };
 export type DesktopAutoDownloadSaveResult = { savedPath: string; directory: string };
 export type DesktopImportedLocalModelResult = { cancelled: boolean; resourceId?: string; fileName?: string; mimeType?: string; size?: number; publicUrl?: string };
+export type DesktopFilePickerOptions = { title?: string; accept?: string; multiple?: boolean };
+export type DesktopPickedFile = { token: string; name: string; mimeType: string; size: number; lastModified: number };
+export type DesktopPickedFilesResult = { cancelled: boolean; files?: DesktopPickedFile[] };
 export type DesktopMigrationProgress = { phase: "preparing" | "transferring" | "processing" | "done"; detail: string; loadedBytes: number; totalBytes: number; completedFiles: number; totalFiles: number };
 export type DepthComponentState = {
     status: "not_installed" | "downloading" | "installing" | "ready" | "paused" | "error" | "unsupported";

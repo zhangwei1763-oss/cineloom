@@ -39,6 +39,10 @@ type DesktopApp struct {
 	batchSaveMu                     sync.Mutex
 	autoDownloadMu                  sync.Mutex
 	modelImportMu                   sync.Mutex
+	filePickerMu                    sync.Mutex
+	pickedFilesMu                   sync.Mutex
+	pickedFileTokens                map[string]pickedFileGrant
+	pickedFileNow                   func() time.Time
 	mediaClipboardMu                sync.Mutex
 	mediaClipboardPath              string
 	writeMediaClipboard             func(context.Context, string) error
@@ -67,6 +71,8 @@ type DesktopApp struct {
 	chooseAutoDownloadDir           func(ctx context.Context) (string, error)
 	chooseOpenModelPath             func(ctx context.Context) (string, error)
 	importLocalModelFn              func(sourcePath string) (bootstrap.ImportedLocalModel, error)
+	chooseOpenFile                  func(ctx context.Context, options wailsruntime.OpenDialogOptions) (string, error)
+	chooseOpenFiles                 func(ctx context.Context, options wailsruntime.OpenDialogOptions) ([]string, error)
 	resolveDownloadsDir             func() string
 	revealFile                      func(path string) error
 	openDirectory                   func(path string) error
@@ -143,6 +149,7 @@ func openDesktopRuntimeWithPhase(ctx context.Context, dataDir string, onPhase fu
 }
 
 func (a *DesktopApp) stop(ctx context.Context) error {
+	a.clearPickedFileTokens()
 	a.mu.Lock()
 	runtime := a.runtime()
 	a.batchDirToken = ""
@@ -451,6 +458,15 @@ func (h desktopAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"reason":  reason,
 			"details": map[string]any{"phase": state.Phase},
 		})
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/__desktop/picked-file/") {
+		if !isTrustedDesktopAssetAPIRequest(r) {
+			writeUntrustedDesktopOrigin(w)
+			return
+		}
+		token := strings.TrimPrefix(r.URL.Path, "/__desktop/picked-file/")
+		h.app.servePickedFile(w, r, token)
 		return
 	}
 	if r.URL.Path != "/__desktop/runtime-config" || (r.Method != http.MethodGet && r.Method != http.MethodPost) {

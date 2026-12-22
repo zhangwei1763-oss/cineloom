@@ -33,6 +33,10 @@ export function isDesktopShellRuntime(options?: {
     return isDesktopShellOrigin(location) || hasDesktopAppBinding(desktopApp);
 }
 
+export function isSecondaryDesktopWindowRuntime(): boolean {
+    return false;
+}
+
 export function isTrustedLocalOriginUrl(rawUrl: string): boolean {
     const trimmed = rawUrl.trim();
     if (!trimmed) return false;
