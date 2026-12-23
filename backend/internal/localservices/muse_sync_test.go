@@ -27,7 +27,7 @@ func TestSyncBundledMuseSourceUpgradesAndPreservesUserData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("syncBundledMuseSource failed: %v", err)
 	}
-	if !updated || oldVer != "1.6.14" || newVer != "1.6.18" {
+	if !updated || oldVer != "1.6.14" || newVer != "1.6.19" {
 		t.Fatalf("unexpected sync result: updated=%v old=%q new=%q", updated, oldVer, newVer)
 	}
 	// User data and venv must remain intact.

@@ -86,9 +86,10 @@ func installedMuseNeedsSync(serviceDir, bundledVer string) (bool, string) {
 			return true, installedVer
 		}
 	}
-	// Self-heal if engine.py lacks 7-day video quota exhaustion recognition ("已?达到?上限").
+	// Self-heal if engine.py lacks 7-day video quota exhaustion recognition.
 	if engBytes, err := os.ReadFile(filepath.Join(serviceDir, "engine.py")); err == nil {
-		if !strings.Contains(string(engBytes), "已?达到?上限") {
+		s := string(engBytes)
+		if !strings.Contains(s, "_QUOTA_EXHAUSTED_WEEKLY_RE") && !strings.Contains(s, "已?达到?上限") {
 			return true, installedVer
 		}
 	}
