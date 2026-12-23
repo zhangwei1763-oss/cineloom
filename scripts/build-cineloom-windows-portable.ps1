@@ -17,7 +17,7 @@
 param(
     [string]$OutputDir = "",
     [string]$ZipOutput = "",
-    [switch]$Commercial
+    [switch]$Commercial = $true
 )
 
 $ErrorActionPreference = "Stop"
@@ -62,6 +62,9 @@ if ($env:BEEFTV_UPDATER_PUBLIC_KEY) {
     $ldflags += " -X infinite-canvas/backend/internal/desktopupdate.FeedURL=$feedUrl -X infinite-canvas/backend/internal/desktopupdate.PublicKey=$env:BEEFTV_UPDATER_PUBLIC_KEY"
 }
 $buildTags = if ($Commercial) { "desktop,production,commercial" } else { "desktop,production" }
+if ($Commercial) {
+    Write-Host "Build mode: COMMERCIAL (-tags $buildTags)" -ForegroundColor Yellow
+}
 
 Write-Host "[1/7] Checking toolchain (go, bun, gcc)..." -ForegroundColor Cyan
 foreach ($cmd in @("go", "bun", "gcc")) {
