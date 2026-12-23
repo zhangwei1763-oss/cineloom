@@ -2568,14 +2568,17 @@ class MuseEngine:
       b.click(); return 'clicked';
     })(%s)"""
     _VIEWER_IMG_JS = r"""(function(src, minW){
+      var dialogs=[...document.querySelectorAll('[role=dialog],[aria-modal=true],[data-hatch-media-lightbox]')];
+      if(!dialogs.length) return 'null';
       var best=null;
-      document.querySelectorAll('img').forEach(function(m){
-        var s=m.currentSrc||m.src||'';
-        if(!s||s===src||!m.complete||!(m.naturalWidth>minW)) return;
-        if(m.closest('[data-testid^="hatch-chat-attachment-presentation-"]')) return;
-        var area=m.naturalWidth*m.naturalHeight;
-        if(!best||area>best.area) best={src:s,w:m.naturalWidth,h:m.naturalHeight,area:area,
-          dialog:!!m.closest('[role=dialog],[aria-modal=true]')};
+      dialogs.forEach(function(d){
+        d.querySelectorAll('img').forEach(function(m){
+          var s=m.currentSrc||m.src||'';
+          if(!s||s===src||!m.complete||!(m.naturalWidth>minW)) return;
+          if(m.closest('[data-testid^="hatch-chat-attachment-presentation-"]')) return;
+          var area=m.naturalWidth*m.naturalHeight;
+          if(!best||area>best.area) best={src:s,w:m.naturalWidth,h:m.naturalHeight,area:area,dialog:true};
+        });
       });
       return JSON.stringify(best);
     })(%s, %s)"""
