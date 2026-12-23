@@ -27,6 +27,7 @@ import (
 	"infinite-canvas/backend/internal/desktopnet"
 	"infinite-canvas/backend/internal/eagle"
 	canvasHandler "infinite-canvas/backend/internal/handler"
+	"infinite-canvas/backend/internal/license"
 	"infinite-canvas/backend/internal/localapp"
 	"infinite-canvas/backend/internal/localipc"
 	"infinite-canvas/backend/internal/localservices"
@@ -303,6 +304,9 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 	api := router.Group("/api")
 	status := newSystemStatus(db, svc, true)
 	registerSystemStatusRoutes(api, status)
+	if licenseGate := license.RegisterRoutes(api, svc.DataDir()); licenseGate != nil {
+		api.Use(licenseGate)
+	}
 	var opsRegistry *agentops.Registry
 	canvasHandler.RegisterDesktopCanvasAPIWithDependencies(api, svc, canvasHandler.RuntimeDependencies{
 		RequestCoordinator: localKernel,

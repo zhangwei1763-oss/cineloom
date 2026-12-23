@@ -16,7 +16,8 @@
 [CmdletBinding()]
 param(
     [string]$OutputDir = "",
-    [string]$ZipOutput = ""
+    [string]$ZipOutput = "",
+    [switch]$Commercial
 )
 
 $ErrorActionPreference = "Stop"
@@ -53,8 +54,14 @@ if (-not $env:BEEFTV_UPDATER_PUBLIC_KEY) {
 }
 if ($env:BEEFTV_UPDATER_PUBLIC_KEY) {
     if ($env:BEEFTV_UPDATER_PUBLIC_KEY -cnotmatch '^[a-zA-Z0-9+/]{43}=$') { throw "Invalid updater public key" }
-    $ldflags += " -X infinite-canvas/backend/internal/desktopupdate.FeedURL=https://github.com/zhangwei1763-oss/cineloom/releases/download/$updateTag/desktop-update.json -X infinite-canvas/backend/internal/desktopupdate.PublicKey=$env:BEEFTV_UPDATER_PUBLIC_KEY"
+    $feedUrl = if ($Commercial) {
+        "https://jiying.work/cl-license/updates/windows-amd64/desktop-update.json"
+    } else {
+        "https://github.com/zhangwei1763-oss/cineloom/releases/download/$updateTag/desktop-update.json"
+    }
+    $ldflags += " -X infinite-canvas/backend/internal/desktopupdate.FeedURL=$feedUrl -X infinite-canvas/backend/internal/desktopupdate.PublicKey=$env:BEEFTV_UPDATER_PUBLIC_KEY"
 }
+$buildTags = if ($Commercial) { "desktop,production,commercial" } else { "desktop,production" }
 
 Write-Host "[1/7] Checking toolchain (go, bun, gcc)..." -ForegroundColor Cyan
 foreach ($cmd in @("go", "bun", "gcc")) {
@@ -152,7 +159,7 @@ END
 
 Push-Location (Join-Path $repoRoot "backend")
 try {
-    & go build -trimpath -tags "desktop,production" -ldflags $ldflags -o $exePath ./cmd/desktop
+    & go build -trimpath -tags $buildTags -ldflags $ldflags -o $exePath ./cmd/desktop
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
         throw "Failed to build CineLoom.exe"
     }
