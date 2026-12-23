@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"infinite-canvas/backend/internal/license"
 	"infinite-canvas/backend/internal/skillhub"
 )
 
@@ -55,6 +56,9 @@ func (a *DesktopApp) ConsumeSkillLink() string {
 }
 
 func skillInstanceID(dataDir string) string {
+	if license.Enabled() {
+		return fmt.Sprintf("beeftv-commercial-%x", sha256.Sum256([]byte("commercial:"+dataDir)))
+	}
 	return fmt.Sprintf("beeftv-%x", sha256.Sum256([]byte(dataDir)))
 }
 

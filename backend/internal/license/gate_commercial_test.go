@@ -59,7 +59,7 @@ func TestCommercialLicenseLifecycle(t *testing.T) {
 	mgr.nowFn = func() time.Time { return now }
 
 	// Unactivated initially
-	if st := mgr.Status(false); st.Licensed || !st.Required || st.WeChat != "FNjj_11" {
+	if st := mgr.Status(false); st.Licensed || !st.Required || st.WeChat != "" || st.PurchaseURL != "" {
 		t.Fatalf("unexpected initial status: %+v", st)
 	}
 

@@ -13,6 +13,7 @@ import (
 	"infinite-canvas/backend/internal/buildinfo"
 	"infinite-canvas/backend/internal/desktopstorage"
 	"infinite-canvas/backend/internal/desktopupdate"
+	"infinite-canvas/backend/internal/license"
 	"infinite-canvas/backend/internal/webviewlock"
 
 	"github.com/wailsapp/wails/v2"
@@ -208,6 +209,19 @@ func resolveBaseStorage() (string, string, error) {
 	}
 	if override := strings.TrimSpace(os.Getenv("CANVAS_DESKTOP_DATA_DIR")); override != "" {
 		return override, "", nil
+	}
+	// 商业便携包（例如 Windows 解压目录内直接双击 CineLoom.exe）：
+	// 与「双击启动-CineLoom.bat」保持完全一致，自动使用同目录下的 data 文件夹，
+	// 避免误连本机旧开源版 %APPDATA%\BeefTV 导致单实例唤醒开源版或授权文件错位。
+	if license.Enabled() && runtime.GOOS == "windows" {
+		if exe, err := os.Executable(); err == nil {
+			exeDir := filepath.Dir(exe)
+			if _, statErr := os.Stat(filepath.Join(exeDir, "agent-host")); statErr == nil {
+				portableData := filepath.Join(exeDir, "data")
+				_ = os.MkdirAll(portableData, 0o700)
+				return portableData, "", nil
+			}
+		}
 	}
 	root, err := desktopstorage.DefaultRoot()
 	if err != nil {

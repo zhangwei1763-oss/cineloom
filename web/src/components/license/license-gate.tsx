@@ -9,8 +9,6 @@ import {
     type LicenseStatus,
 } from "@/services/api/license";
 
-const DEFAULT_WECHAT = "FNjj_11";
-
 function formatExpiry(unixSec?: number): string {
     if (!unixSec) return "-";
     try {
@@ -79,19 +77,17 @@ export function LicenseActivationScreen({
     const [submitting, setSubmitting] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string>("");
-    const [copiedKey, setCopiedKey] = useState<"wechat" | "machine" | null>(null);
+    const [copiedMachine, setCopiedMachine] = useState(false);
 
-    const wechatId = (status.wechat || DEFAULT_WECHAT).trim();
-    const purchaseUrl = (status.purchaseUrl || "").trim();
     const needsOnlineReverify =
         status.reason === "offline_grace_expired" || status.reason === "clock_rollback";
 
-    const triggerCopy = async (value: string, kind: "wechat" | "machine") => {
+    const triggerCopyMachine = async (value: string) => {
         if (!value) return;
         const ok = await copyText(value);
         if (ok) {
-            setCopiedKey(kind);
-            window.setTimeout(() => setCopiedKey((cur) => (cur === kind ? null : cur)), 2000);
+            setCopiedMachine(true);
+            window.setTimeout(() => setCopiedMachine(false), 2000);
         }
     };
 
@@ -292,83 +288,13 @@ export function LicenseActivationScreen({
                     </div>
                 </form>
 
-                {/* 购买与售后引导 */}
-                <div
-                    style={{
-                        marginTop: "20px",
-                        padding: "14px 16px",
-                        borderRadius: "12px",
-                        background: "rgba(16, 185, 129, 0.08)",
-                        border: "1px solid rgba(16, 185, 129, 0.24)",
-                    }}
-                >
-                    <div style={{ fontSize: "13px", fontWeight: 600, color: "#6ee7b7", marginBottom: "6px" }}>
-                        还没有卡密？购买授权 / 换机解绑
-                    </div>
-                    <div style={{ fontSize: "12.5px", lineHeight: 1.6, color: "#cbd5e1" }}>
-                        添加客服微信获取 <strong>天卡 / 周卡 / 月卡</strong>，或联系人工处理换机解绑：
-                    </div>
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: "10px",
-                            marginTop: "10px",
-                            padding: "8px 12px",
-                            borderRadius: "8px",
-                            background: "rgba(15, 23, 42, 0.75)",
-                            border: "1px solid rgba(16, 185, 129, 0.25)",
-                        }}
-                    >
-                        <div style={{ fontSize: "13px", color: "#f8fafc" }}>
-                            微信号：
-                            <strong
-                                style={{
-                                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                                    color: "#34d399",
-                                    fontSize: "14px",
-                                    marginLeft: "4px",
-                                }}
-                            >
-                                {wechatId}
-                            </strong>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={() => void triggerCopy(wechatId, "wechat")}
-                            style={{
-                                padding: "5px 10px",
-                                borderRadius: "6px",
-                                border: "1px solid rgba(52, 211, 153, 0.4)",
-                                background: copiedKey === "wechat" ? "rgba(16, 185, 129, 0.25)" : "transparent",
-                                color: "#6ee7b7",
-                                fontSize: "12px",
-                                cursor: "pointer",
-                            }}
-                        >
-                            {copiedKey === "wechat" ? "已复制" : "复制微信号"}
-                        </button>
-                    </div>
-                    {purchaseUrl && (
-                        <div style={{ marginTop: "8px", textAlign: "right" }}>
-                            <a
-                                href={purchaseUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{ fontSize: "12px", color: "#93c5fd", textDecoration: "none" }}
-                            >
-                                访问官网 / 购买说明 ({purchaseUrl}) →
-                            </a>
-                        </div>
-                    )}
-                </div>
-
                 {/* 设备指纹 */}
                 {status.machineId && (
                     <div
                         style={{
-                            marginTop: "14px",
+                            marginTop: "18px",
+                            paddingTop: "14px",
+                            borderTop: "1px solid rgba(148, 163, 184, 0.14)",
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "space-between",
@@ -390,7 +316,7 @@ export function LicenseActivationScreen({
                         </span>
                         <button
                             type="button"
-                            onClick={() => void triggerCopy(status.machineId || "", "machine")}
+                            onClick={() => void triggerCopyMachine(status.machineId || "")}
                             style={{
                                 flexShrink: 0,
                                 padding: "2px 8px",
@@ -402,7 +328,7 @@ export function LicenseActivationScreen({
                                 cursor: "pointer",
                             }}
                         >
-                            {copiedKey === "machine" ? "已复制" : "复制"}
+                            {copiedMachine ? "已复制" : "复制"}
                         </button>
                     </div>
                 )}
@@ -451,7 +377,6 @@ export function LicenseStatusOverlay() {
     const [modalOpen, setModalOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const [notice, setNotice] = useState("");
-    const [copiedWechat, setCopiedWechat] = useState(false);
 
     const load = useCallback(async () => {
         try {
@@ -485,7 +410,6 @@ export function LicenseStatusOverlay() {
     }
 
     const lowDays = typeof status.remainingDays === "number" && status.remainingDays <= 3;
-    const wechatId = (status.wechat || DEFAULT_WECHAT).trim();
 
     const handleRefresh = async () => {
         setBusy(true);
@@ -600,46 +524,6 @@ export function LicenseStatusOverlay() {
                                 设备指纹：
                                 <span style={{ fontFamily: "monospace", fontSize: "12px", color: "#94a3b8" }}>{status.machineId || "-"}</span>
                             </div>
-                        </div>
-
-                        <div
-                            style={{
-                                marginTop: "14px",
-                                padding: "10px 12px",
-                                borderRadius: "10px",
-                                background: "rgba(16, 185, 129, 0.08)",
-                                border: "1px solid rgba(16, 185, 129, 0.24)",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                fontSize: "12.5px",
-                            }}
-                        >
-                            <span>
-                                续费 / 售后微信：<strong style={{ color: "#34d399", fontFamily: "monospace" }}>{wechatId}</strong>
-                            </span>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    void copyText(wechatId).then((ok) => {
-                                        if (ok) {
-                                            setCopiedWechat(true);
-                                            window.setTimeout(() => setCopiedWechat(false), 2000);
-                                        }
-                                    });
-                                }}
-                                style={{
-                                    padding: "4px 8px",
-                                    borderRadius: "6px",
-                                    border: "1px solid rgba(52, 211, 153, 0.4)",
-                                    background: "transparent",
-                                    color: "#6ee7b7",
-                                    fontSize: "11.5px",
-                                    cursor: "pointer",
-                                }}
-                            >
-                                {copiedWechat ? "已复制" : "复制"}
-                            </button>
                         </div>
 
                         {notice && (

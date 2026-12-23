@@ -16,7 +16,6 @@ UPDATER_PUB="$(tr -d '[:space:]' < "$ROOT_DIR/desktop-update.pub")"
 
 LICENSE_SERVER_URL="${CINELOOM_LICENSE_SERVER_URL:-https://jiying.work/cl-license}"
 LICENSE_PUB_KEY="${CINELOOM_LICENSE_PUB_KEY:-JZwaOnlIMNgaREeGaDfUUsBgeKKGBYIZXkJ7Bvtw6Mw=}"
-LICENSE_WECHAT="${CINELOOM_LICENSE_WECHAT:-FNjj_11}"
 COMMERCIAL_FEED_URL="${CINELOOM_COMMERCIAL_FEED_URL:-https://jiying.work/cl-license/updates/darwin-arm64/desktop-update.json}"
 
 echo "[1/3] Building frontend (web/dist -> backend/cmd/desktop/frontend/dist)..."
@@ -32,7 +31,6 @@ LDFLAGS="$LDFLAGS -X infinite-canvas/backend/internal/buildinfo.Commit=$COMMIT_V
 LDFLAGS="$LDFLAGS -X infinite-canvas/backend/internal/buildinfo.BuildTime=$BUILD_TIME"
 LDFLAGS="$LDFLAGS -X infinite-canvas/backend/internal/license.ServerURL=$LICENSE_SERVER_URL"
 LDFLAGS="$LDFLAGS -X infinite-canvas/backend/internal/license.PublicKeyBase64=$LICENSE_PUB_KEY"
-LDFLAGS="$LDFLAGS -X infinite-canvas/backend/internal/license.WeChatID=$LICENSE_WECHAT"
 if [[ -n "$UPDATER_PUB" ]]; then
   LDFLAGS="$LDFLAGS -X infinite-canvas/backend/internal/desktopupdate.FeedURL=$COMMERCIAL_FEED_URL"
   LDFLAGS="$LDFLAGS -X infinite-canvas/backend/internal/desktopupdate.PublicKey=$UPDATER_PUB"

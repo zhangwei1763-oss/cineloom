@@ -30,8 +30,8 @@ import (
 var (
 	ServerURL       = "https://jiying.work/cl-license"
 	PublicKeyBase64 = "JZwaOnlIMNgaREeGaDfUUsBgeKKGBYIZXkJ7Bvtw6Mw="
-	WeChatID        = "FNjj_11"
-	PurchaseURL     = "https://pawpair.fun/"
+	WeChatID        = ""
+	PurchaseURL     = ""
 )
 
 // Enabled reports whether commercial license enforcement is compiled in.
